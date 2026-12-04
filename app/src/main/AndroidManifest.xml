@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Conectarse a los dispositivos de la red local y cargar anuncios -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Saber si estás en WiFi, tu IP, la máscara y el router (sin pedir ubicación) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
-    <!-- Solo para "Seguridad de tu WiFi": Android exige ubicación para ver detalles
+    <!-- Solo para "Revisión de tu red" y "Analizador de canales": Android exige ubicación para ver detalles
          de redes WiFi (tipo de protección y WPS). No se usa ni guarda la ubicación. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -20,11 +21,17 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.ar" android:required="false" />
 
+    <!-- Seguridad (revisión con MobSF):
+         - allowBackup="false": nadie puede sacar ni modificar los datos de la app con
+           "adb backup" ni desde la copia de Google. El paso de datos al cambiar de
+           teléfono (Android 12+) sigue funcionando con data_extraction_rules.
+         - networkSecurityConfig: prohíbe conexiones HTTP sin cifrar. -->
     <application
         android:name=".XyntraApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
@@ -75,5 +82,16 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_devices_info" />
         </receiver>
+
+        <!-- Seguridad (MobSF): se quitan dos receptores que traen las librerías y que
+             quedan abiertos a otras apps. Solo sirven para depurar con adb y la app no
+             los necesita. (SystemJobService de WorkManager se queda: Android lo usa
+             para lanzar los escaneos automáticos y solo el sistema puede llamarlo.) -->
+        <receiver
+            android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
+            tools:node="remove" />
+        <receiver
+            android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:node="remove" />
     </application>
 </manifest>

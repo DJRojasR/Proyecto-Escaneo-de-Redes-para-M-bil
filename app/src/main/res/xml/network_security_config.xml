@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Toda conexión de la app a Internet debe ir cifrada (HTTPS). Las conexiones a los
+     equipos de tu red (escaneo, router) usan sockets directos y no pasan por aquí; el
+     botón "Abrir configuración del router" abre el navegador, no la app.
+     No se declara <trust-anchors> en base-config: Android ya confía solo en los
+     certificados del sistema por defecto (y nunca en los que instale el usuario). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- Solo en la versión de prueba (Android Studio): permite revisar el tráfico con
+         HTTP Toolkit, Burp o ZAP. La versión de Google Play NO incluye esto. -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

@@ -123,8 +123,14 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
     var choosingType by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var choosingGroup by remember { mutableStateOf(false) }
+    var editingVendor by remember { mutableStateOf(false) }
+    var editingMac by remember { mutableStateOf(false) }
     var choosingIcon by remember { mutableStateOf(false) }
     var addingRule by remember { mutableStateOf(false) }
+    val alertContext = androidx.compose.ui.platform.LocalContext.current
+    val notifPermLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
     val uri = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
     val snackbar = remember { SnackbarHostState() }
@@ -322,16 +328,21 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
                     tr("Es el nombre con el que el propio equipo se presenta (por Bonjour, NetBIOS, UPnP o el router). Lo eligió el fabricante o su dueño."),
                     missing = d.name == null,
                 )
-                val brand = listOfNotNull(d.vendor, d.model).distinct().joinToString(" · ")
+                // Fabricante y MAC: si la app no los sabe, el usuario puede escribirlos tocando la fila
+                val brand = listOfNotNull(d.shownVendor, d.shownModel).distinct().joinToString(" · ")
                 ExplainRow(
-                    tr("Fabricante / modelo"), brand.ifBlank { tr("No disponible") },
-                    tr("Información que el propio equipo anunció en la red."),
+                    tr("Fabricante / modelo"), brand.ifBlank { tr("Toca para agregarlo") },
+                    if (d.userVendor != null) tr("Lo escribiste tú. Tócalo para cambiarlo o borrarlo.")
+                    else tr("Información que el propio equipo anunció en la red. Si la sabes (por ejemplo, de la etiqueta del equipo), puedes escribirla tú."),
                     missing = brand.isBlank(),
+                    onEdit = { editingVendor = true },
                 )
                 ExplainRow(
-                    tr("Dirección MAC"), tr("No disponible"),
-                    tr("Desde Android 10, por privacidad, ninguna app normal puede ver las direcciones MAC de los demás dispositivos. Por eso la app identifica a los equipos por su nombre en la red y por el nombre que tú les pongas."),
-                    missing = true,
+                    tr("Dirección MAC"), d.userMac ?: tr("Toca para agregarla"),
+                    tr("Desde Android 10, por privacidad, ninguna app normal puede ver las direcciones MAC de los demás dispositivos. Si la conoces (está en la etiqueta del equipo o en la app de tu router), puedes escribirla tú para tenerla a mano."),
+                    mono = d.userMac != null,
+                    missing = d.userMac == null,
+                    onEdit = { editingMac = true },
                 )
                 ExplainRow(
                     tr("Visto por primera vez"), dateTime(d.firstSeen),
@@ -436,23 +447,18 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
                 }
             }
 
-            // ================================================== Alertas personalizadas (Premium, RF-49)
+            // ================================================== Alertas personalizadas (gratis, RF-49)
+            // Se revisan en cada escaneo manual y, con la Vigilancia activa, también en segundo plano.
             if (!d.isSelf) {
                 ExpandableSection(
                     tr("Alertas de este equipo"),
                     icon = Icons.Outlined.NotificationsActive,
                     initiallyExpanded = s.alertRules.isNotEmpty(),
-                    trailing = if (!isPremium) { { PremiumTag(Modifier.padding(end = 8.dp)) } } else null,
                 ) {
-                    if (!isPremium) {
-                        LockedCard(
-                            tr("Alertas de este equipo"),
-                            tr("Avísame si este equipo se desconecta, abre un puerto nuevo, vuelve a conectarse o cambia de IP."),
-                        )
-                    } else {
+                    run {
                         if (!s.monitorActive) {
                             Text(
-                                tr("Activa la vigilancia de la red en \"Herramientas\" para que estas alertas se revisen automáticamente."),
+                                tr("Estas alertas se revisan cada vez que escaneas tu red. Si activas la Vigilancia de la red, también se revisan solas, aunque no abras la app."),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -480,7 +486,20 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
                                 }
                             }
                         }
-                        TextButton(onClick = { addingRule = true }, modifier = Modifier.padding(top = 6.dp)) {
+                        TextButton(
+                            onClick = {
+                                // Las alertas llegan como notificación: en Android 13+ hace falta el permiso
+                                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                                    androidx.core.content.ContextCompat.checkSelfPermission(
+                                        alertContext, android.Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notifPermLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                                addingRule = true
+                            },
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) {
                             Text(tr("Agregar alerta"))
                         }
                     }
@@ -553,6 +572,36 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
             },
         )
     }
+    if (editingVendor && d != null) {
+        EditTextDialog(
+            title = tr("Fabricante / modelo"),
+            hint = tr("Por ejemplo: Samsung TV 55\""),
+            initial = d.userVendor ?: listOfNotNull(d.vendor, d.model).distinct().joinToString(" "),
+            canClear = d.userVendor != null,
+            onDismiss = { editingVendor = false },
+            onSave = { text ->
+                vm.setVendor(text)
+                editingVendor = false
+            },
+        )
+    }
+    if (editingMac && d != null) {
+        EditTextDialog(
+            title = tr("Dirección MAC"),
+            hint = "AA:BB:CC:11:22:33",
+            initial = d.userMac.orEmpty(),
+            canClear = d.userMac != null,
+            validate = { text ->
+                if (text.isBlank() || normalizeMac(text) != null) null
+                else tr("Debe tener 12 caracteres entre 0-9 y A-F, por ejemplo AA:BB:CC:11:22:33.")
+            },
+            onDismiss = { editingMac = false },
+            onSave = { text ->
+                vm.setMac(text?.let { normalizeMac(it) })
+                editingMac = false
+            },
+        )
+    }
     if (addingRule) {
         AddAlertRuleDialog(
             existing = s.alertRules.map { it.type },
@@ -578,6 +627,54 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancelar")) } },
         )
     }
+}
+
+/** "aa-bb-cc 11.22.33" → "AA:BB:CC:11:22:33"; null si no son 12 dígitos hexadecimales. */
+private fun normalizeMac(text: String): String? {
+    val hex = text.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }
+    val extra = text.uppercase().any { it.isLetterOrDigit() && it !in '0'..'9' && it !in 'A'..'F' }
+    if (hex.length != 12 || extra) return null
+    return hex.chunked(2).joinToString(":")
+}
+
+/** Diálogo para escribir un dato del equipo. "Borrar" vuelve a lo que detecta la app. */
+@Composable
+private fun EditTextDialog(
+    title: String,
+    hint: String,
+    initial: String,
+    canClear: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String?) -> Unit,
+    validate: (String) -> String? = { null },
+) {
+    var text by remember { mutableStateOf(initial) }
+    val error = validate(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.Edit, contentDescription = null) },
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(60) },
+                placeholder = { Text(hint) },
+                singleLine = true,
+                isError = error != null,
+                supportingText = error?.let { { Text(it) } },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = error == null, onClick = { onSave(text.trim().ifEmpty { null }) }) { Text(tr("Guardar")) }
+        },
+        dismissButton = {
+            Row {
+                if (canClear) TextButton(onClick = { onSave(null) }) { Text(tr("Borrar")) }
+                TextButton(onClick = onDismiss) { Text(tr("Cancelar")) }
+            }
+        },
+    )
 }
 
 @Composable

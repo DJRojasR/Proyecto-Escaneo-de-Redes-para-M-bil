@@ -32,8 +32,17 @@ data class Device(
     val groupName: String? = null,
     /** Ícono elegido por el usuario (clave de DeviceIcons); null = el del tipo (RF-32). */
     val customIcon: String? = null,
+    /** Fabricante/modelo que escribió el usuario (manda sobre lo que anunció el equipo). */
+    val userVendor: String? = null,
+    /** MAC que escribió el usuario (Android no deja verla desde la app), "AA:BB:CC:11:22:33". */
+    val userMac: String? = null,
 ) {
     val type: DeviceType get() = userType ?: autoType
+
+    /** Fabricante para mostrar: el que escribió el usuario o el que anunció el equipo. */
+    val shownVendor: String? get() = userVendor?.takeIf { it.isNotBlank() } ?: vendor
+    /** Modelo para mostrar: si el usuario escribió el fabricante, ese texto ya lo incluye. */
+    val shownModel: String? get() = if (userVendor.isNullOrBlank()) model else null
 
     /** Lo que mostramos como título: tu nombre > nombre en la red > tipo. */
     val displayName: String
@@ -140,6 +149,26 @@ data class HeatFloor(
     val routerY: Float? = null,
     /** Ancho aproximado del piso en metros (de izquierda a derecha del plano). */
     val widthM: Float = 12f,
+)
+
+/** Qué es cada elemento del plano de la casa. */
+enum class PlanKind { WALL, DOOR, WINDOW, LABEL, DEVICE }
+
+/**
+ * Un elemento del plano de la casa (Premium). Usa las mismas coordenadas que el mapa de calor
+ * (0..1 dentro del recuadro del piso), así las paredes se dibujan también sobre el mapa de calor.
+ * Las paredes, puertas y ventanas van de (x1, y1) a (x2, y2); los textos y equipos usan solo (x1, y1).
+ */
+data class PlanItem(
+    val id: Long,
+    val floorId: Long,
+    val kind: PlanKind,
+    val x1: Float,
+    val y1: Float,
+    val x2: Float = x1,
+    val y2: Float = y1,
+    val label: String? = null,
+    val deviceId: Long? = null,
 )
 
 /** Una medición del mapa de calor: dónde estaba el usuario y qué señal había. */

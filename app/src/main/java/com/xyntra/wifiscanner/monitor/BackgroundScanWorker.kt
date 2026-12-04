@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.xyntra.wifiscanner.XyntraApp
+import com.xyntra.wifiscanner.data.EventType
 import com.xyntra.wifiscanner.data.ScanSource
 import com.xyntra.wifiscanner.net.HostSnapshot
 import com.xyntra.wifiscanner.net.NetworkInfoProvider
@@ -24,7 +25,6 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
 
     override suspend fun doWork(): Result {
         val app = applicationContext as XyntraApp
-        if (!app.premium.isPremium) return Result.success()
 
         val settings = app.settings.monitor.value
         val source = inputData.getString(KEY_SOURCE)
@@ -32,6 +32,9 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
         val net = withContext(Dispatchers.IO) { NetworkInfoProvider.current(app) } ?: return Result.success()
         // Si estás en otra red (la del trabajo, un café…) no escaneamos nada.
         if (settings.networkKey != null && net.key != settings.networkKey) return Result.success()
+
+        // Premium: ¿hay salida a Internet? Avisa cuando se cae y cuando vuelve.
+        if (settings.notifyInternetDown && app.premium.isPremium) checkInternet(app)
 
         // Si el usuario está escaneando a mano en este momento, esta vuelta se salta.
         if (!app.scanMutex.tryLock()) return Result.success()
@@ -55,14 +58,25 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
                     ssid = net.ssid,
                 )
             }
+            val netName = withContext(Dispatchers.IO) { app.repository.network(net.key)?.displayName }
             if (settings.notifyIntruders && summary.newDevices.isNotEmpty()) {
-                val netName = withContext(Dispatchers.IO) { app.repository.network(net.key)?.displayName }
                 Notifier.notifyNewDevices(app, summary.newDevices, netName)
             }
             withContext(Dispatchers.IO) {
                 val now = System.currentTimeMillis()
                 val devices = app.repository.devices(net.key)
                 val eventsThisScan = app.repository.eventsBetween(net.key, started, now)
+                // Un equipo desconocido que ya se había visto antes y volvió a conectarse
+                if (settings.notifyIntruders && settings.notifyUnknownBack) {
+                    val newIds = summary.newDevices.map { it.id }.toSet()
+                    val backIds = eventsThisScan.filter { it.type == EventType.BACK }.map { it.deviceId }.toSet()
+                    val back = devices.filter { it.id in backIds && it.id !in newIds && !it.trusted && !it.isSelf && !it.isGateway }
+                    if (back.isNotEmpty()) Notifier.notifyNewDevices(app, back, netName, returning = true)
+                }
+                // Resumen silencioso de cada revisión (también confirma que la vigilancia está corriendo)
+                if (settings.notifyEachScan) {
+                    Notifier.notifyScanSummary(app, summary.found, summary.newDevices.size, netName)
+                }
                 val alerts = AlertEngine.evaluate(app.repository, net.key, devices, eventsThisScan, now)
                 for (a in alerts) {
                     Notifier.notifyDeviceAlert(app, a.device.id, a.device.displayName, a.message)
@@ -83,7 +97,29 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
         }
     }
 
+    /** Prueba si hay salida a Internet y avisa solo cuando cambia (se cae o vuelve). */
+    private suspend fun checkInternet(app: XyntraApp) {
+        val online = withContext(Dispatchers.IO) { hasInternet() }
+        val downSince = app.settings.internetDownSince
+        val now = System.currentTimeMillis()
+        if (!online && downSince == 0L) {
+            app.settings.internetDownSince = now
+            Notifier.notifyInternet(app, down = true)
+        } else if (online && downSince > 0L) {
+            app.settings.internetDownSince = 0L
+            Notifier.notifyInternet(app, down = false, minutesDown = (now - downSince) / 60_000L)
+        }
+    }
+
     companion object {
         const val KEY_SOURCE = "source"
+
+        /** true si responde al menos uno de dos servidores públicos (Cloudflare o Google). */
+        fun hasInternet(): Boolean = listOf("1.1.1.1" to 443, "8.8.8.8" to 53).any { (host, port) ->
+            runCatching {
+                java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 3000) }
+                true
+            }.getOrDefault(false)
+        }
     }
 }

@@ -1,5 +1,8 @@
 package com.xyntra.wifiscanner.ui.screens
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.NotificationsActive
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +28,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
@@ -58,12 +63,14 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +90,7 @@ import com.xyntra.wifiscanner.i18n.tr
 import com.xyntra.wifiscanner.net.DiagItem
 import com.xyntra.wifiscanner.net.DiagStatus
 import com.xyntra.wifiscanner.net.WifiSecurityCheck
+import com.xyntra.wifiscanner.net.NetworkInfoProvider
 import com.xyntra.wifiscanner.ui.DeviceItem
 import com.xyntra.wifiscanner.ui.HomeState
 import com.xyntra.wifiscanner.ui.MainViewModel
@@ -125,8 +133,13 @@ fun HomeScreen(
     onWifiSecurity: () -> Unit,
     onOpenDevices: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onMonitor: () -> Unit = {},
 ) {
     val s by vm.home.collectAsStateWithLifecycle()
+    // Vigilancia de la red: la campana de arriba se ve "activa" cuando hay escaneos automáticos
+    val monitorApp = LocalContext.current.applicationContext as com.xyntra.wifiscanner.XyntraApp
+    val monitor by monitorApp.settings.monitor.collectAsStateWithLifecycle()
+    val monitorOn = monitor.autoEnabled || monitor.dailyEnabled
     // Avisos breves abajo (cambio de red, escaneo terminado), sin tarjetas grandes
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(s.networkChanged) {
@@ -155,6 +168,8 @@ fun HomeScreen(
     // quede con el nombre de tu WiFi. Si no lo da, se lo explicamos y escaneamos igual.
     val scanScope = rememberCoroutineScope()
     var locationExplained by rememberSaveable { mutableStateOf(false) }
+    // La lista de dispositivos de Inicio se despliega aquí mismo (no lleva a otra pantalla)
+    var devicesExpanded by rememberSaveable { mutableStateOf(false) }
     val scanPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted && !locationExplained) {
             locationExplained = true
@@ -168,6 +183,63 @@ fun HomeScreen(
         if (WifiSecurityCheck.hasLocationPermission(homeContext) || locationExplained) onScan()
         else scanPermLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
     }
+    // ¿Por qué Android oculta el nombre del WiFi? Se revisa al cambiar de red y al volver a la app
+    // (por ejemplo, después de activar la ubicación en Ajustes).
+    var ssidBlock by remember { mutableStateOf<NetworkInfoProvider.SsidBlock?>(null) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val homeLifecycle = LocalLifecycleOwner.current
+    DisposableEffect(homeLifecycle) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        homeLifecycle.lifecycle.addObserver(obs)
+        onDispose { homeLifecycle.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 1) vm.refreshNetwork()
+    }
+    LaunchedEffect(s.network, resumeTick) {
+        val n = s.network
+        ssidBlock = if (n != null && n.isWifi && n.ssid == null) NetworkInfoProvider.ssidBlock(homeContext) else null
+    }
+    var ssidAskedOnce by rememberSaveable { mutableStateOf(false) }
+    val ssidPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        ssidAskedOnce = true
+        if (result[Manifest.permission.ACCESS_FINE_LOCATION] == true) vm.refreshNetwork()
+    }
+    val fixSsid: () -> Unit = {
+        when (ssidBlock) {
+            NetworkInfoProvider.SsidBlock.LOCATION_OFF -> runCatching {
+                homeContext.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+            else -> {
+                val activity = homeContext as? android.app.Activity
+                val canAsk = !ssidAskedOnce || (activity != null &&
+                    androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(
+                        activity, Manifest.permission.ACCESS_FINE_LOCATION,
+                    ))
+                if (canAsk) {
+                    ssidPermLauncher.launch(
+                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    )
+                } else {
+                    // Android ya no muestra el diálogo: lo cambia en los ajustes de la app.
+                    runCatching {
+                        homeContext.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package", homeContext.packageName, null),
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     var renaming by remember { mutableStateOf(false) }
     if (renaming) {
         NetworkNameDialog(
@@ -183,6 +255,14 @@ fun HomeScreen(
     ScreenScaffold(
         title = tr("XYNTRA"),
         actions = {
+            // Vigilancia de la red (escaneos automáticos y avisos): campana activa si está encendida
+            IconButton(onClick = onMonitor) {
+                Icon(
+                    if (monitorOn) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsNone,
+                    contentDescription = tr("Vigilancia de la red"),
+                    tint = if (monitorOn) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                )
+            }
             IconButton(onClick = onInspectIp) {
                 Icon(Icons.AutoMirrored.Outlined.ManageSearch, contentDescription = tr("Analizar una IP"))
             }
@@ -214,6 +294,8 @@ fun HomeScreen(
             item(key = "hero") {
                 NetworkHeroCard(
                     s = s,
+                    ssidBlock = ssidBlock,
+                    onFixSsid = fixSsid,
                     onRename = { renaming = true },
                     onScan = scanTapped,
                     onCancel = vm::cancelScan,
@@ -275,16 +357,22 @@ fun HomeScreen(
                 item(key = "battery") { BatteryWarningCard() }
             }
 
-            // ---------- Vista previa de dispositivos
+            // ---------- Dispositivos: todos los conectados; los desconectados se despliegan aquí mismo
+            val offlineCount = s.devices.count { it.presence == Presence.OFFLINE }
             item(key = "devices-header") {
                 SectionHeader(
                     title = if (s.scanning) tr("Encontrados (%1\$s)", s.onlineCount) else tr("Dispositivos"),
                     count = if (s.scanning) null else s.devices.size.takeIf { it > 0 },
-                    action = if (s.devices.isNotEmpty()) {
+                    // Los conectados se ven siempre; este botón muestra u oculta los desconectados
+                    action = if (offlineCount > 0 && s.devices.any { it.presence != Presence.OFFLINE }) {
                         {
-                            TextButton(onClick = onOpenDevices) {
-                                Text(tr("Ver todos"))
-                                Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                            TextButton(onClick = { devicesExpanded = !devicesExpanded }) {
+                                Text(if (devicesExpanded) tr("Ocultar desconectados") else tr("Desconectados (%1\$s)", offlineCount))
+                                Icon(
+                                    if (devicesExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
                             }
                         }
                     } else null,
@@ -295,7 +383,8 @@ fun HomeScreen(
                     s = s,
                     online = online,
                     onOpenDevice = onOpenDevice,
-                    onOpenAll = onOpenDevices,
+                    expanded = devicesExpanded,
+                    onToggle = { devicesExpanded = !devicesExpanded },
                 )
             }
         }
@@ -309,7 +398,14 @@ fun HomeScreen(
  * integrado. Al escanear, la parte de abajo se transforma en el panel de progreso.
  */
 @Composable
-private fun NetworkHeroCard(s: HomeState, onRename: () -> Unit, onScan: () -> Unit, onCancel: () -> Unit) {
+private fun NetworkHeroCard(
+    s: HomeState,
+    ssidBlock: NetworkInfoProvider.SsidBlock?,
+    onFixSsid: () -> Unit,
+    onRename: () -> Unit,
+    onScan: () -> Unit,
+    onCancel: () -> Unit,
+) {
     val net = s.network
     AppCard(contentPadding = 16.dp) {
         // --- Encabezado: red y estado de la conexión
@@ -370,6 +466,11 @@ private fun NetworkHeroCard(s: HomeState, onRename: () -> Unit, onScan: () -> Un
                     )
                 }
             }
+        }
+
+        if (net != null && ssidBlock != null) {
+            Spacer(Modifier.height(12.dp))
+            SsidHint(ssidBlock, onFixSsid)
         }
 
         if (net != null) {
@@ -533,7 +634,8 @@ private fun DevicePreview(
     s: HomeState,
     online: List<DeviceItem>,
     onOpenDevice: (Long) -> Unit,
-    onOpenAll: () -> Unit,
+    expanded: Boolean,
+    onToggle: () -> Unit,
 ) {
     when {
         s.devices.isEmpty() && s.scanning -> AppCard {
@@ -551,12 +653,26 @@ private fun DevicePreview(
             )
         }
         else -> {
-            // Primero los que están en línea; si no hay, los últimos vistos
-            val list = (online.ifEmpty { s.devices }).take(PREVIEW_COUNT)
-            val rest = s.devices.size - list.size
+            // Siempre se ven TODOS los conectados. El botón de abajo despliega los desconectados.
+            // Si no hay ninguno conectado, se muestran los últimos vistos (5, o todos al desplegar).
+            val offline = s.devices.filter { it.presence == Presence.OFFLINE }
+            val list = when {
+                online.isNotEmpty() -> if (expanded) online + offline else online
+                else -> if (expanded) offline else offline.take(PREVIEW_COUNT)
+            }
+            val hidden = if (online.isNotEmpty()) offline.size else offline.size - offline.take(PREVIEW_COUNT).size
+            val firstOffline = if (expanded && online.isNotEmpty()) online.size else -1
             AppCard(contentPadding = 0.dp) {
                 Column(Modifier.animateContentSize()) {
                     list.forEachIndexed { i, d ->
+                        if (i == firstOffline) {
+                            Text(
+                                tr("Desconectados · %1\$s", offline.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 4.dp),
+                            )
+                        }
                         DeviceRow(
                             d,
                             onClick = { d.id?.let(onOpenDevice) },
@@ -569,13 +685,24 @@ private fun DevicePreview(
                             )
                         }
                     }
-                    if (rest > 0) {
+                    if (hidden > 0) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
                         TextButton(
-                            onClick = onOpenAll,
+                            onClick = onToggle,
                             modifier = Modifier.fillMaxWidth().padding(4.dp),
                         ) {
-                            Text(tr("Ver todos") + " (${s.devices.size})")
+                            Text(
+                                when {
+                                    online.isEmpty() -> if (expanded) tr("Ver menos") else tr("Ver todos") + " (${offline.size})"
+                                    expanded -> tr("Ocultar desconectados")
+                                    else -> tr("Ver desconectados (%1\$s)", offline.size)
+                                },
+                            )
+                            Icon(
+                                if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
                 }
@@ -810,4 +937,33 @@ internal fun BatteryWarningCard() {
             }
         },
     )
+}
+
+/** Aviso corto cuando Android oculta el nombre del WiFi, con el botón que lo resuelve. */
+@Composable
+private fun SsidHint(block: NetworkInfoProvider.SsidBlock, onFix: () -> Unit) {
+    val (text, action) = when (block) {
+        NetworkInfoProvider.SsidBlock.NO_PERMISSION ->
+            tr("Android oculta el nombre de tu WiFi si la app no tiene permiso de ubicación.") to tr("Mostrar nombre")
+        NetworkInfoProvider.SsidBlock.APPROXIMATE_ONLY ->
+            tr("Diste ubicación aproximada: Android necesita la precisa para mostrar el nombre de tu WiFi.") to tr("Usar ubicación precisa")
+        NetworkInfoProvider.SsidBlock.LOCATION_OFF ->
+            tr("La ubicación del teléfono está apagada, por eso Android oculta el nombre de tu WiFi.") to tr("Activar ubicación")
+    }
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            Text(
+                tr("Solo se usa para leer el nombre de la red. No guardamos tu ubicación."),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f),
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            TextButton(onClick = onFix, contentPadding = PaddingValues(horizontal = 0.dp)) { Text(action) }
+        }
+    }
 }

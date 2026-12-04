@@ -22,6 +22,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,6 +43,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Architecture
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -82,14 +88,13 @@ private val benefits = listOf(
     Benefit(Icons.Outlined.Block, tr("Sin anuncios"), tr("Escanea todas las veces que quieras sin interrupciones.")),
     Benefit(Icons.Outlined.Bolt, tr("Herramientas sin anuncios"), tr("Prueba de velocidad, diagnóstico y las demás herramientas se abren al instante.")),
     Benefit(Icons.Outlined.Speed, tr("Historial de velocidad"), tr("Guarda todas tus pruebas de velocidad con un gráfico para ver cómo cambia tu Internet.")),
-    Benefit(Icons.Outlined.NotificationsActive, tr("Alerta de intrusos"), tr("Revisamos tu red cada 15, 30 o 60 minutos y te avisamos si se conecta alguien desconocido.")),
-    Benefit(Icons.Outlined.CalendarMonth, tr("Escaneos programados"), tr("Un escaneo automático cada día a la hora que elijas.")),
+    Benefit(Icons.Outlined.AccountTree, tr("Mapa de red en vivo"), tr("Se actualiza solo y te marca en rojo al instante cualquier equipo desconocido que se conecte.")),
+    Benefit(Icons.Outlined.Architecture, tr("Foto en el plano de tu casa"), tr("Sube una foto o imagen del plano de tu casa y calca las paredes encima en segundos.")),
+    Benefit(Icons.Outlined.Wifi, tr("Aviso de caídas de Internet"), tr("Te avisamos cuando tu Internet se cae y cuando vuelve, aunque no abras la app.")),
     Benefit(Icons.Outlined.History, tr("Historial completo"), tr("Todo el historial, no solo 7 días, y la línea de tiempo de cada equipo.")),
-    Benefit(Icons.Outlined.Security, tr("Revisión de seguridad"), tr("Un puntaje de tu red y los pasos para corregir lo riesgoso.")),
     Benefit(Icons.AutoMirrored.Outlined.ShowChart, tr("Monitor de latencia"), tr("Gráfico en vivo para saber si la culpa es del WiFi o del proveedor.")),
     Benefit(Icons.Outlined.Map, tr("Mapa de calor WiFi"), tr("Mide la señal en cada habitación y cada piso, y encuentra las zonas muertas.")),
     Benefit(Icons.Outlined.Wifi, tr("Varias redes"), tr("Casa, trabajo, casa de los abuelos: cada una con su inventario.")),
-    Benefit(Icons.Outlined.Description, tr("Reportes PDF y CSV"), tr("Exporta el inventario y el historial.")),
     Benefit(Icons.Outlined.Palette, tr("Widget"), tr("Ve cuántos equipos hay conectados desde la pantalla de inicio de tu teléfono.")),
 )
 
@@ -97,6 +102,7 @@ private val benefits = listOf(
 fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Unit) {
     val s by premium.state.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
+    var askCode by rememberSaveable { mutableStateOf(false) }
 
     ScreenScaffold(title = tr("XYNTRA Premium"), onBack = onBack) { padding ->
         Column(
@@ -118,8 +124,10 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
                 Text(
                     when (s.source) {
                         PremiumSource.LIFETIME -> tr("Tienes Premium de por vida. ¡Gracias por apoyar la app!")
-                        PremiumSource.SUBSCRIPTION -> tr("Tu suscripción mensual está activa.")
-                        null -> tr("El escaneo de tu red siempre será gratis. Premium suma vigilancia, análisis y orden.")
+                        PremiumSource.SUBSCRIPTION -> tr("Tu suscripción Premium está activa.")
+                        PremiumSource.REVIEW -> tr("Acceso de revisión activo hasta el %1\$s.",
+                            java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(s.reviewUntil)))
+                        null -> tr("El escaneo y la vigilancia de tu red siempre serán gratis. Premium suma análisis, mapas y cero anuncios.")
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -135,46 +143,46 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
                         color = PremiumGold,
                     )
                 }
-                var lifetimeSelected by rememberSaveable { mutableStateOf(false) }
+                // El anual viene elegido: es el que más conviene
+                var yearlySelected by rememberSaveable { mutableStateOf(true) }
                 val monthlyPrice = s.monthly?.price?.takeIf { it.isNotBlank() } ?: tr("US$ 2 al mes")
-                val lifetimePrice = s.lifetime?.price?.takeIf { it.isNotBlank() }
-                    ?.let { tr("%1\$s una sola vez", it) } ?: tr("US$ 10 una sola vez")
+                val yearlyPrice = s.yearly?.price?.takeIf { it.isNotBlank() } ?: tr("US$ 10 al año")
                 Column(
                     Modifier.selectableGroup(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     PlanOption(
+                        title = tr("Anual"),
+                        price = yearlyPrice,
+                        detail = tr("Un año completo de Premium, sin anuncios. Se renueva cada año y lo cancelas cuando quieras."),
+                        tag = s.yearly?.saving ?: tr("Mejor valor"),
+                        selected = yearlySelected,
+                        onSelect = { yearlySelected = true },
+                    )
+                    PlanOption(
                         title = tr("Mensual"),
                         price = monthlyPrice,
                         detail = s.monthly?.trial ?: tr("Cancela cuando quieras desde Google Play."),
                         tag = s.monthly?.trial?.let { tr("Prueba gratis") },
-                        selected = !lifetimeSelected,
-                        onSelect = { lifetimeSelected = false },
-                    )
-                    PlanOption(
-                        title = tr("Pro de por vida"),
-                        price = lifetimePrice,
-                        detail = tr("Pagas una vez y tienes todo Premium para siempre, sin suscripción."),
-                        tag = tr("Mejor valor"),
-                        selected = lifetimeSelected,
-                        onSelect = { lifetimeSelected = true },
+                        selected = !yearlySelected,
+                        onSelect = { yearlySelected = false },
                     )
                 }
                 Button(
-                    onClick = { activity?.let { premium.buy(it, lifetime = lifetimeSelected) } },
+                    onClick = { activity?.let { premium.buy(it, yearly = yearlySelected) } },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
                 ) {
                     AnimatedContent(
-                        targetState = lifetimeSelected,
+                        targetState = yearlySelected,
                         transitionSpec = {
                             (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 3 })
                                 .togetherWith(fadeOut(tween(150)))
                         },
                         label = "planButton",
-                    ) { lifetime ->
+                    ) { yearly ->
                         Text(
                             when {
-                                lifetime -> tr("Comprar de por vida")
+                                yearly -> tr("Suscribirme por un año")
                                 s.monthly?.trial != null -> tr("Empezar prueba gratis")
                                 else -> tr("Suscribirme")
                             },
@@ -213,7 +221,13 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
                     Text(tr("Administrar o cancelar la suscripción"))
                 }
             }
-            TextButton(onClick = { premium.restore() }) { Text(tr("Restaurar compras")) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { premium.restore() }) { Text(tr("Restaurar compras")) }
+                // Solo para los revisores de Google Play (código en Play Console › Detalles de acceso)
+                if (!s.isPremium && premium.reviewCodeAvailable) {
+                    TextButton(onClick = { askCode = true }) { Text(tr("¿Tienes un código?")) }
+                }
+            }
             Text(
                 tr("Los pagos los procesa Google Play con tu cuenta de Google. La suscripción se renueva cada mes hasta que la canceles en Google Play › Pagos y suscripciones. Si cambias de celular, Premium vuelve solo al iniciar sesión con la misma cuenta."),
                 style = MaterialTheme.typography.bodySmall,
@@ -221,6 +235,33 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
             )
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (askCode) {
+        var code by rememberSaveable { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { askCode = false },
+            title = { Text(tr("Canjear código")) },
+            text = {
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.take(40) },
+                    singleLine = true,
+                    label = { Text(tr("Código")) },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (premium.redeemReviewCode(code)) askCode = false
+                    },
+                    enabled = code.isNotBlank(),
+                ) { Text(tr("Canjear")) }
+            },
+            dismissButton = { TextButton(onClick = { askCode = false }) { Text(tr("Cancelar")) } },
+        )
     }
 
     s.message?.let { msg ->

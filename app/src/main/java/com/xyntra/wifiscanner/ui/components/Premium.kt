@@ -19,6 +19,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -35,12 +37,77 @@ val LocalOpenPremium = staticCompositionLocalOf<() -> Unit> { {} }
 /** Color dorado de las etiquetas Premium. */
 val PremiumGold = Color(0xFFB7791F)
 
-/** true si el usuario tiene Premium. Se actualiza solo al comprar o vencer. */
+/**
+ * true dentro de una herramienta Premium a la que un usuario gratis entró viendo un anuncio.
+ * Lo pone [PremiumToolEntry]; dura mientras la herramienta esté abierta.
+ */
+val LocalPremiumToolPass = staticCompositionLocalOf { false }
+
+/**
+ * true si el usuario tiene Premium (se actualiza solo al comprar o vencer), o si está dentro de
+ * una herramienta Premium a la que entró con un anuncio.
+ */
 @Composable
 fun rememberIsPremium(): Boolean {
     val app = LocalContext.current.applicationContext as XyntraApp
     val state by app.premium.state.collectAsStateWithLifecycle()
+    return state.isPremium || LocalPremiumToolPass.current
+}
+
+/**
+ * true SOLO si el usuario pagó Premium. Las funciones "Pro" (foto del plano, mapa en vivo,
+ * aviso de caída de Internet…) usan esto: no se desbloquean viendo un video.
+ */
+@Composable
+fun rememberIsRealPremium(): Boolean {
+    val app = LocalContext.current.applicationContext as XyntraApp
+    val state by app.premium.state.collectAsStateWithLifecycle()
     return state.isPremium
+}
+
+/** Etiqueta "Pro" con candado, para las funciones que solo trae Premium. */
+@Composable
+fun ProTag(modifier: Modifier = Modifier) {
+    Tag(tr("Pro"), PremiumGold, modifier, icon = Icons.Outlined.Lock)
+}
+
+/** Aviso al tocar una función Pro sin Premium: qué hace y un botón para ver Premium. */
+@Composable
+fun ProFeatureDialog(title: String, text: String, onDismiss: () -> Unit) {
+    val openPremium = LocalOpenPremium.current
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = PremiumGold) },
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text)
+                Text(
+                    tr("Es una función Pro: viene con Premium y no se desbloquea con anuncios."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onDismiss(); openPremium() }) { Text(tr("Ver Premium")) }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(tr("Ahora no")) }
+        },
+    )
+}
+
+/**
+ * Envuelve la pantalla de una herramienta Premium. Si se entró por el anuncio (o en los 10 minutos
+ * libres), la herramienta queda abierta mientras se use, aunque el tiempo libre se acabe.
+ * Si alguien llega sin pasar por ahí, ve la vista previa bloqueada como siempre.
+ */
+@Composable
+fun PremiumToolEntry(content: @Composable () -> Unit) {
+    val app = LocalContext.current.applicationContext as XyntraApp
+    val allowed = rememberSaveable { app.ads.consumePremiumEntry() || app.ads.premiumPassActive() }
+    CompositionLocalProvider(LocalPremiumToolPass provides allowed) { content() }
 }
 
 /** Etiqueta pequeña "Premium" junto a un título. */

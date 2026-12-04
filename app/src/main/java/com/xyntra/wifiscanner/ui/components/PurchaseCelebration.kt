@@ -89,7 +89,7 @@ fun PurchaseCelebration(source: PremiumSource, onContinue: () -> Unit) {
     val context = LocalContext.current
     val view = LocalView.current
     val accent = if (source == PremiumSource.LIFETIME) PremiumGoldTone else BrandBlue
-    val planText = if (source == PremiumSource.LIFETIME) tr("Pro de por vida") else tr("Suscripción mensual")
+    val planText = if (source == PremiumSource.LIFETIME) tr("Pro de por vida") else tr("Suscripción Premium")
 
     // Una sola línea de tiempo (en segundos) que maneja todos los pasos
     val time = remember { Animatable(0f) }
@@ -221,9 +221,9 @@ fun PurchaseCelebration(source: PremiumSource, onContinue: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             // Lo más importante que se desbloquea, uno debajo del otro
             val benefits = listOf(
-                tr("Sin anuncios"), tr("Vigilancia de la red"),
-                tr("Mapa de calor WiFi"), tr("Revisión de seguridad"),
-                tr("Historial de velocidad"), tr("Historial completo"),
+                tr("Sin anuncios"), tr("Mapa de red en vivo"),
+                tr("Foto en el plano de tu casa"), tr("Aviso de caídas de Internet"),
+                tr("Mapa de calor WiFi"), tr("Historial completo"),
             )
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),

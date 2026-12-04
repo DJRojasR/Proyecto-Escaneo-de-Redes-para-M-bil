@@ -1,6 +1,6 @@
 # Política de privacidad de XYNTRA
 
-*Última actualización: 19 de noviembre de 2026*
+*Última actualización: 25 de noviembre de 2026*
 
 Esta política explica qué información trata la aplicación **XYNTRA** ("la app"), desarrollada por
 **DJRojasR** ("nosotros"). Si tienes preguntas, escríbenos a **josteinrojas590@gmail.com**.
@@ -46,7 +46,7 @@ cuenta tiene una compra activa, para activar las funciones Premium. Los usuarios
 - Condiciones de pago de Google Play: <https://payments.google.com/payments/apis-secure/u/0/get_legal_document?ldo=0&ldt=buyertos>
 - Puedes cancelar la suscripción en *Google Play > Pagos y suscripciones*.
 
-## 4. Vigilancia en segundo plano y notificaciones (Premium)
+## 4. Vigilancia en segundo plano y notificaciones
 
 Si activas la *Vigilancia de la red*, la app escanea **solo la red que elegiste** cada cierto tiempo, también cuando
 no la tienes abierta, y te envía una notificación si aparece un equipo desconocido. Estos escaneos se quedan dentro
@@ -71,8 +71,11 @@ router: solo analiza lo que la red ya expone públicamente.
 La revisión de seguridad también te avisa si algún equipo de tu red parece una cámara o un grabador,
 según sus puertos y su fabricante. Esa información no sale de tu teléfono.
 
-## 4.3 Mapa de calor WiFi (Premium)
+## 4.3 Mapa de calor WiFi, plano de tu casa y mapa de red (Premium)
 
+- El *Plano de tu casa* guarda en tu teléfono las paredes, puertas, ventanas, nombres de ambientes y la
+  ubicación de tus equipos que dibujas. El *Mapa de red* solo muestra los equipos que ya encontró el escaneo.
+  Nada de esto se envía a ningún servidor.
 - El mapa guarda en tu teléfono la intensidad de la señal WiFi (dBm) medida en cada punto
   del plano y, si lo indicas, dónde está tu router. No se envía a ningún servidor.
 - **Modo caminata:** usa el acelerómetro y el giroscopio/brújula del teléfono para contar
@@ -89,14 +92,16 @@ según sus puertos y su fabricante. Esa información no sale de tu teléfono.
 
 - La herramienta gratuita *Seguridad de tu WiFi* revisa qué protección usa la red WiFi a la que estás
   conectado (por ejemplo WPA2 o WPA3) y si el router tiene WPS activo.
-- Para ver esos detalles de las redes WiFi, **Android exige el permiso de ubicación**. La app solo lo pide
-  si tocas "Permitir y revisar" en esa pantalla, y lo usa únicamente para leer la lista de redes WiFi
-  cercanas en el momento de la revisión. **La app no obtiene tu posición, no la guarda y no la envía a
-  ningún servidor.** Puedes negar el permiso: la revisión funciona igual, solo que sin el dato de WPS
-  (y, en Android 11 o anterior, sin el tipo de protección).
+- Para ver esos detalles de las redes WiFi, y también **el nombre de la red a la que estás conectado**,
+  **Android exige el permiso de ubicación**. La app lo pide al escanear tu red, al tocar "Mostrar nombre" en
+  la pantalla de inicio o al tocar "Permitir y revisar" en *Seguridad de tu WiFi*, y lo usa únicamente para
+  leer el nombre de tu WiFi y la lista de redes WiFi cercanas. **La app no obtiene tu posición, no la guarda y no la envía a
+  ningún servidor.** Puedes negar el permiso: la app funciona igual, solo que tu red aparecerá sin su nombre
+  (puedes ponerle uno a mano) y la revisión de seguridad no mostrará el dato de WPS (ni, en Android 11 o
+  anterior, el tipo de protección).
 - Puedes quitar el permiso cuando quieras en *Ajustes de Android > Apps > XYNTRA > Permisos*.
 
-## 5. Reportes exportados (Premium)
+## 5. Reportes exportados
 
 Cuando exportas un reporte en PDF o CSV, el archivo se guarda donde tú elijas. A partir de ahí, lo que hagas con él
 (enviarlo, compartirlo) queda bajo tu control.

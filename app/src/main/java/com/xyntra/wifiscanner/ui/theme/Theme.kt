@@ -174,6 +174,22 @@ private val accents = mapOf(
         Color(0xFFB4530E), Color(0xFFFFE1CC), Color(0xFF3A1500),
         Color(0xFFFFB585), Color(0xFF7D3600), Color(0xFFFFE1CC), Color(0xFF552200),
     ),
+    ThemeColor.PINK to Accent(
+        Color(0xFFC2185B), Color(0xFFFFD9E3), Color(0xFF3E001D),
+        Color(0xFFFFB1C8), Color(0xFF8E0F48), Color(0xFFFFD9E3), Color(0xFF5E1133),
+    ),
+    ThemeColor.SKY to Accent(
+        Color(0xFF0288D1), Color(0xFFCDE5FF), Color(0xFF001D32),
+        Color(0xFF8FCDFF), Color(0xFF004A77), Color(0xFFCDE5FF), Color(0xFF003353),
+    ),
+    ThemeColor.GREEN to Accent(
+        Color(0xFF2E7D32), Color(0xFFC8F0C3), Color(0xFF002204),
+        Color(0xFF8FD88A), Color(0xFF135E1A), Color(0xFFC8F0C3), Color(0xFF00390A),
+    ),
+    ThemeColor.RED to Accent(
+        Color(0xFFC62828), Color(0xFFFFDAD6), Color(0xFF410002),
+        Color(0xFFFFB4AB), Color(0xFF93000A), Color(0xFFFFDAD6), Color(0xFF690005),
+    ),
 )
 
 /** Color de muestra para el selector de temas. */

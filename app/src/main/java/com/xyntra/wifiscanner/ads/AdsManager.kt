@@ -10,6 +10,8 @@ import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
 import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback
+import com.google.android.gms.ads.rewarded.RewardedAd
+import com.google.android.gms.ads.rewarded.RewardedAdLoadCallback
 import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
@@ -36,19 +38,19 @@ object AdPolicy {
     const val GRACE_PERIOD_MS = 24 * 60 * 60 * 1000L
 
     /** …ni antes de que la persona haya hecho esta cantidad de escaneos. */
-    const val GRACE_SCANS = 5
+    const val GRACE_SCANS = 10
 
     /** Después, como máximo un anuncio de pantalla completa cada tantos escaneos. */
-    const val SCANS_PER_AD = 4
+    const val SCANS_PER_AD = 5
 
     /** Pausa mínima entre dos anuncios de pantalla completa. */
-    const val MIN_INTERVAL_MS = 5 * 60 * 1000L
+    const val MIN_INTERVAL_MS = 15 * 60 * 1000L
 
     /** Tope de anuncios de pantalla completa por persona y por día. */
     const val MAX_INTERSTITIALS_PER_DAY = 3
 
-    /** Cada cuántos anuncios cerrados se sugiere (con un aviso discreto) quitar los anuncios. */
-    const val PREMIUM_HINT_EVERY = 3
+    /** Cada cuántos anuncios cerrados se sugiere (con un aviso discreto) quitar los anuncios: rara vez. */
+    const val PREMIUM_HINT_EVERY = 6
 
     /** Pestañas donde puede aparecer el mini banner, sobre la barra de navegación. */
     val BANNER_ROUTES = setOf("red", "dispositivos", "historial")
@@ -58,8 +60,26 @@ object AdPolicy {
      * quedan libres este tiempo (todas, no solo la que se abrió). "Compartir tu WiFi" nunca
      * pide anuncio. Si no hay un anuncio listo (sin Internet, sin inventario), se abren igual.
      */
-    const val TOOL_UNLOCK_MINUTES = 10
+    const val TOOL_UNLOCK_MINUTES = 30
+
+    /**
+     * Herramientas gratis: las primeras aperturas no tienen anuncio. En cada ronda se elige
+     * al azar en cuál sale (entre la 2.ª y la 4.ª), para que no se sienta repetitivo;
+     * después quedan libres [TOOL_UNLOCK_MINUTES] minutos.
+     */
+    const val FREE_TOOL_AD_MIN_OPEN = 2
+    const val FREE_TOOL_AD_MAX_OPEN = 4
     const val TOOL_UNLOCK_MS = TOOL_UNLOCK_MINUTES * 60 * 1000L
+
+    /**
+     * Herramientas Premium para quien no paga: al tocar una sale un anuncio de video y quedan
+     * libres TODAS las Premium (y las gratis) este tiempo. Nunca se interrumpe una herramienta
+     * abierta: el próximo anuncio sale recién al volver a tocar una Premium después de este tiempo.
+     * Si no hay video, se usa el anuncio de las herramientas gratis; si tampoco hay, entra igual
+     * (sin tiempo libre, así la próxima vez que haya anuncio, sale).
+     */
+    const val PREMIUM_PASS_MINUTES = 10
+    const val PREMIUM_PASS_MS = PREMIUM_PASS_MINUTES * 60 * 1000L
 }
 
 /**
@@ -73,8 +93,10 @@ object AdPolicy {
  *  - El de pantalla completa respeta el periodo de gracia del primer día / primeros escaneos
  *    ([AdPolicy]); el mini banner aparece desde el primer uso porque no interrumpe.
  *  - **Herramientas gratis:** un anuncio de pantalla completa al abrir una (Prueba de velocidad,
- *    Diagnóstico, IP Manager, Mis redes) y después quedan libres [AdPolicy.TOOL_UNLOCK_MINUTES]
+ *    Analizador de canales, IP Manager, Mis redes, Vigilancia de la red, Exportar reporte) y después quedan libres [AdPolicy.TOOL_UNLOCK_MINUTES]
  *    minutos. "Compartir tu WiFi" siempre es libre.
+ *  - **Herramientas Premium (usuario gratis):** un anuncio de video al tocar una, y después
+ *    quedan libres [AdPolicy.PREMIUM_PASS_MINUTES] minutos. Nunca se interrumpe una herramienta abierta.
  *  - Si no hay un anuncio ya cargado, no se espera: se escanea o se abre la herramienta directo.
  *  - Los usuarios Premium nunca ven anuncios.
  */
@@ -86,6 +108,12 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
     private val initialized = AtomicBoolean(false)
     private var interstitial: InterstitialAd? = null
     private var loading = false
+    private var rewarded: RewardedAd? = null
+    private var rewardedLoading = false
+
+    /** Permiso de una sola vez para entrar a una herramienta Premium (ver [consumePremiumEntry]). */
+    @Volatile
+    private var premiumEntryGranted = false
     private var consentInformation: ConsentInformation? = null
 
     private val _ready = MutableStateFlow(false)
@@ -143,6 +171,7 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
             withContext(Dispatchers.IO) { MobileAds.initialize(app) {} }
             _ready.value = true
             preload()
+            preloadRewarded()
         }
     }
 
@@ -240,38 +269,190 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
         ad.show(activity)
     }
 
-    /** Después de cerrar cualquier anuncio de pantalla completa (de escaneo o de herramienta). */
-    private fun onFullScreenAdClosed() {
-        interstitial = null
+    /** Después de cerrar cualquier anuncio de pantalla completa (de escaneo, de herramienta o video). */
+    private fun onFullScreenAdClosed(grantFreeTools: Boolean = true) {
+        if (grantFreeTools) interstitial = null
         val total = prefs.getInt(KEY_ADS_SHOWN, 0) + 1
-        prefs.edit()
-            .putInt(KEY_ADS_SHOWN, total)
-            // Acaba de ver un anuncio: las herramientas gratis quedan libres un rato
-            .putLong(KEY_TOOLS_FREE_UNTIL, System.currentTimeMillis() + AdPolicy.TOOL_UNLOCK_MS)
-            .apply()
+        val edit = prefs.edit().putInt(KEY_ADS_SHOWN, total)
+        // Acaba de ver un anuncio: las herramientas gratis quedan libres un rato
+        if (grantFreeTools) {
+            val until = System.currentTimeMillis() + AdPolicy.TOOL_UNLOCK_MS
+            edit.putLong(KEY_TOOLS_FREE_UNTIL, maxOf(until, prefs.getLong(KEY_TOOLS_FREE_UNTIL, 0L)))
+            // Vuelve a empezar la cuenta, con un nuevo turno al azar para el próximo anuncio
+            edit.putInt(KEY_FREE_TOOL_OPENS, 0)
+            edit.putInt(KEY_FREE_TOOL_TARGET, newFreeToolTarget())
+        }
+        edit.apply()
         // De vez en cuando, un aviso discreto: "¿Sin anuncios? Prueba Premium"
         if (total % AdPolicy.PREMIUM_HINT_EVERY == 0) _premiumHint.value = true
         preload()
     }
 
-    /** Para cargar un anuncio con tiempo, al entrar a la pestaña Herramientas. */
+    /** Para cargar los anuncios con tiempo, al entrar a la pestaña Herramientas. */
     fun preloadForTools() {
         if (!toolsUnlocked()) preload()
+        if (!premiumPassActive()) preloadRewarded()
+    }
+
+    private fun preloadRewarded() {
+        if (isPremium()) return
+        if (!initialized.get() || rewarded != null || rewardedLoading) return
+        if (BuildConfig.REWARDED_AD_UNIT.isBlank()) return
+        rewardedLoading = true
+        RewardedAd.load(
+            app,
+            BuildConfig.REWARDED_AD_UNIT,
+            AdRequest.Builder().build(),
+            object : RewardedAdLoadCallback() {
+                override fun onAdLoaded(ad: RewardedAd) {
+                    rewardedLoading = false
+                    rewarded = ad
+                }
+
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    rewardedLoading = false
+                    rewarded = null
+                    Log.i(TAG, "Video no disponible: ${error.message}")
+                }
+            }
+        )
+    }
+
+    /** ¿Las herramientas Premium están libres ahora por un anuncio visto hace poco? */
+    fun premiumPassActive(now: Long = System.currentTimeMillis()): Boolean =
+        now < prefs.getLong(KEY_PREMIUM_PASS_UNTIL, 0L)
+
+    /**
+     * La pantalla de una herramienta Premium lo llama UNA vez al abrirse: true si se entró por
+     * [openPremiumTool] (con o sin anuncio). Así la herramienta queda abierta mientras se usa,
+     * aunque pasen los 10 minutos.
+     */
+    fun consumePremiumEntry(): Boolean {
+        val granted = premiumEntryGranted
+        premiumEntryGranted = false
+        return granted
+    }
+
+    /** Vio un anuncio para entrar a Premium: 10 minutos libres para Premium y también para las gratis. */
+    private fun grantPremiumPass() {
+        val until = System.currentTimeMillis() + AdPolicy.PREMIUM_PASS_MS
+        prefs.edit()
+            .putLong(KEY_PREMIUM_PASS_UNTIL, until)
+            .putLong(KEY_TOOLS_FREE_UNTIL, maxOf(until, prefs.getLong(KEY_TOOLS_FREE_UNTIL, 0L)))
+            .apply()
+    }
+
+    /**
+     * Abrir una herramienta Premium siendo usuario gratis:
+     *  1. Si es Premium o ya vio un anuncio hace menos de 10 minutos → entra directo.
+     *  2. Si hay un video listo → video; al terminarlo, 10 minutos libres y entra.
+     *     Si lo cierra antes de terminar, no entra (el video es lo que desbloquea).
+     *  3. Si no hay video → el anuncio de las herramientas gratis; al cerrarlo, igual.
+     *  4. Si no hay ningún anuncio (sin Internet, sin inventario) → entra igual, pero sin tiempo
+     *     libre: la próxima vez que toque una Premium y haya anuncio, le sale.
+     */
+    fun openPremiumTool(activity: Activity?, onOpen: () -> Unit) {
+        val enter = {
+            premiumEntryGranted = true
+            onOpen()
+        }
+        if (isPremium() || premiumPassActive()) {
+            enter()
+            return
+        }
+        val video = rewarded
+        if (activity != null && video != null) {
+            var earned = false
+            var opened = false
+            video.fullScreenContentCallback = object : FullScreenContentCallback() {
+                override fun onAdDismissedFullScreenContent() {
+                    rewarded = null
+                    preloadRewarded()
+                    if (earned && !opened) {
+                        opened = true
+                        grantPremiumPass()
+                        onFullScreenAdClosed(grantFreeTools = false)
+                        enter()
+                    }
+                }
+
+                override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                    rewarded = null
+                    preloadRewarded()
+                    if (!opened) {
+                        opened = true
+                        showInterstitialForPremium(activity, enter)
+                    }
+                }
+            }
+            rewarded = null
+            prefs.edit().putLong(KEY_LAST_AD_AT, System.currentTimeMillis()).apply()
+            video.show(activity) { earned = true }
+            return
+        }
+        preloadRewarded()
+        showInterstitialForPremium(activity, enter)
+    }
+
+    /** Plan B para Premium: el anuncio de las herramientas gratis; si tampoco hay, entra sin tiempo libre. */
+    private fun showInterstitialForPremium(activity: Activity?, enter: () -> Unit) {
+        val ad = interstitial
+        if (activity == null || ad == null) {
+            preload()
+            enter()
+            return
+        }
+        var opened = false
+        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
+            override fun onAdDismissedFullScreenContent() {
+                onFullScreenAdClosed()
+                if (!opened) {
+                    opened = true
+                    grantPremiumPass()
+                    enter()
+                }
+            }
+
+            override fun onAdFailedToShowFullScreenContent(error: AdError) {
+                interstitial = null
+                preload()
+                if (!opened) {
+                    opened = true
+                    enter()
+                }
+            }
+        }
+        interstitial = null
+        prefs.edit().putLong(KEY_LAST_AD_AT, System.currentTimeMillis()).apply()
+        ad.show(activity)
     }
 
     /** ¿Las herramientas gratis están libres ahora (Premium o anuncio visto hace poco)? */
     fun toolsUnlocked(now: Long = System.currentTimeMillis()): Boolean =
-        isPremium() || now < prefs.getLong(KEY_TOOLS_FREE_UNTIL, 0L)
+        isPremium() || now < prefs.getLong(KEY_TOOLS_FREE_UNTIL, 0L) || premiumPassActive(now)
 
     /**
      * Abrir una herramienta gratis: si toca, primero un anuncio y al cerrarlo se abre la
      * herramienta. Si ya están libres, o no hay un anuncio listo, se abre directo:
      * nunca se bloquea una herramienta porque el anuncio no cargó.
      */
+    /** En qué apertura de herramienta gratis saldrá el próximo anuncio (al azar). */
+    private fun newFreeToolTarget(): Int =
+        kotlin.random.Random.nextInt(AdPolicy.FREE_TOOL_AD_MIN_OPEN, AdPolicy.FREE_TOOL_AD_MAX_OPEN + 1)
+
     fun openFreeTool(activity: Activity?, onOpen: () -> Unit) {
+        if (activity == null || toolsUnlocked()) {
+            onOpen()
+            return
+        }
+        // Las primeras veces entra directo; el anuncio sale en la apertura elegida al azar
+        val opens = prefs.getInt(KEY_FREE_TOOL_OPENS, 0) + 1
+        val target = prefs.getInt(KEY_FREE_TOOL_TARGET, 0).takeIf { it > 0 }
+            ?: newFreeToolTarget().also { prefs.edit().putInt(KEY_FREE_TOOL_TARGET, it).apply() }
         val ad = interstitial
-        if (activity == null || toolsUnlocked() || ad == null) {
-            if (!toolsUnlocked()) preload()
+        if (opens < target || ad == null) {
+            prefs.edit().putInt(KEY_FREE_TOOL_OPENS, opens).apply()
+            preload()
             onOpen()
             return
         }
@@ -309,6 +490,8 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
     companion object {
         private const val TAG = "XyntraAds"
         private const val KEY_SINCE_AD = "scans_since_ad"
+        private const val KEY_FREE_TOOL_OPENS = "free_tool_opens"
+        private const val KEY_FREE_TOOL_TARGET = "free_tool_ad_at"
         private const val KEY_LAST_AD_AT = "last_ad_at"
         private const val KEY_FIRST_OPEN = "first_open_at"
         private const val KEY_TOTAL_SCANS = "total_scans"
@@ -316,5 +499,6 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
         private const val KEY_DAY_COUNT = "ads_day_count"
         private const val KEY_ADS_SHOWN = "ads_shown_total"
         private const val KEY_TOOLS_FREE_UNTIL = "tools_free_until"
+        private const val KEY_PREMIUM_PASS_UNTIL = "premium_pass_until"
     }
 }

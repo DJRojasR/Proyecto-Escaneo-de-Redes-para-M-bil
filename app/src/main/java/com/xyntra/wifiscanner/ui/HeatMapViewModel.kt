@@ -62,6 +62,8 @@ data class HeatMapState(
     val cursorX: Float? = null,
     val cursorY: Float? = null,
     val selectedPointId: Long? = null,
+    /** Paredes, puertas, ventanas y ambientes del plano de la casa de este piso (Premium). */
+    val planItems: List<com.xyntra.wifiscanner.data.PlanItem> = emptyList(),
     val placingRouter: Boolean = false,
     val measuring: Boolean = false,
     val measureProgress: Float = 0f,
@@ -75,6 +77,12 @@ data class HeatMapState(
     /** Hacia dónde caminas, en radianes respecto a la parte de arriba del plano. */
     val walkHeading: Float = 0f,
     val steps: Int = 0,
+    /** Largo de tu paso que la app fue aprendiendo (metros). */
+    val stepM: Float = 0.65f,
+    /** Aviso corto después de corregir el recorrido. */
+    val walkInfo: String? = null,
+    /** Cuánto giró el usuario el recorrido con la brújula (grados). */
+    val walkRotationDeg: Float = 0f,
 ) {
     val selectedFloor: HeatFloor? get() = floors.firstOrNull { it.id == selectedFloorId }
     val selectedPoint: HeatPoint? get() = points.firstOrNull { it.id == selectedPointId }
@@ -165,9 +173,11 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
         val current = _state.value.selectedFloorId
         val selected = if (selectFirst || floors.none { it.id == current }) floors.firstOrNull()?.id else current
         val points = selected?.let { id -> withContext(Dispatchers.IO) { repo.heatPoints(id) } }.orEmpty()
+        val plan = selected?.let { id -> withContext(Dispatchers.IO) { repo.planItems(id) } }.orEmpty()
         _state.update {
             it.copy(
                 loading = false, floors = floors, summaries = summaries, selectedFloorId = selected, points = points,
+                planItems = plan,
                 selectedPointId = it.selectedPointId?.takeIf { id -> points.any { p -> p.id == id } },
             )
         }
@@ -276,10 +286,8 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
         val s = _state.value
         if (s.measuring) return
         if (s.walking) {
-            // Durante el recorrido, tocar el plano corrige dónde estás
-            _state.update { it.copy(walkX = x, walkY = y) }
-            lastSampleX = x
-            lastSampleY = y
+            // Durante el recorrido, tocar el plano corrige dónde estás (y el camino ya pintado)
+            correctWalk(x, y)
             return
         }
         if (s.placingRouter) {
@@ -320,6 +328,30 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
     private var lastSampleAt = 0L
     private val rotation = FloatArray(9)
 
+    // ---- Corrección del recorrido (todo en metros dentro del piso)
+    /** Una muestra guardada en este recorrido: dónde quedó y cuántos metros llevabas al tomarla. */
+    private class WalkSample(val id: Long, var xM: Float, var yM: Float, val dist: Float)
+    private val walkSamples = ArrayList<WalkSample>()
+    /** Metros caminados en este recorrido (según los pasos). */
+    private var walkDist = 0f
+    /** Desde dónde se cuenta el tramo actual: la última vez que tocaste dónde estabas. */
+    private var anchorXM = 0f
+    private var anchorYM = 0f
+    private var anchorDist = 0f
+    private var anchorAt = 0L
+    private var anchorSteps = 0
+    /** Dónde empezó el recorrido (para girarlo). */
+    private var startXM = 0f
+    private var startYM = 0f
+    /** Giro que el usuario le dio al recorrido con la brújula (radianes). */
+    private var headingOffset = 0f
+    private val stepM = STEP_M
+    /** Detector de pasos: último valle, y pasos "candidatos" antes de empezar a contar. */
+    private var belowValley = true
+    private var pendingSteps = 0
+
+    private fun floorH(widthM: Float) = widthM / 0.75f
+
     /**
      * Empieza en la cruz. La dirección en que miras al empezar es la "parte de
      * arriba" del plano; desde ahí contamos pasos (con el acelerómetro) y giros
@@ -338,14 +370,31 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         refAzimuth = null
+        val widthM = s.selectedFloor?.widthM ?: 12f
+        walkSamples.clear()
+        walkDist = 0f
+        startXM = x * widthM
+        startYM = y * floorH(widthM)
+        anchorXM = startXM
+        anchorYM = startYM
+        anchorDist = 0f
+        anchorAt = System.currentTimeMillis()
+        anchorSteps = 0
+        headingOffset = 0f
+        belowValley = true
+        pendingSteps = 0
         accFiltered = SensorManager.GRAVITY_EARTH
         aboveThreshold = false
         lastSampleX = x
         lastSampleY = y
         lastSampleAt = 0L
         _state.update {
-            it.copy(walking = true, walkX = x, walkY = y, steps = 0, cursorX = null, cursorY = null, selectedPointId = null, message = null)
+            it.copy(
+                walking = true, walkX = x, walkY = y, steps = 0, cursorX = null, cursorY = null,
+                selectedPointId = null, message = null, walkInfo = null, walkRotationDeg = 0f,
+            )
         }
+        lastStepAt = 0L
         val l = object : SensorEventListener {
             override fun onSensorChanged(e: SensorEvent) {
                 when (e.sensor.type) {
@@ -377,21 +426,38 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
         if (hypot(east, north) < 0.2f) return
         azimuth = atan2(east, north)
         val ref = refAzimuth ?: azimuth.also { refAzimuth = it }
-        _state.update { it.copy(walkHeading = azimuth - ref) }
+        _state.update { it.copy(walkHeading = azimuth - ref + headingOffset) }
     }
 
+    /**
+     * Reconoce un paso: la aceleración sube bien por encima de la gravedad (el pie apoya) y
+     * después baja por debajo (el cuerpo sube). Para no avanzar cuando estás quieto y solo
+     * mueves la mano: umbrales más exigentes, un ritmo de paso real (0,3 a 2 s) y los dos
+     * primeros pasos solo cuentan si llega un tercero seguido (es decir, si de verdad caminas).
+     */
     private fun onAccel(v: FloatArray) {
         val mag = sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
-        accFiltered = accFiltered * 0.8f + mag * 0.2f
+        accFiltered = accFiltered * 0.75f + mag * 0.25f
         val now = System.currentTimeMillis()
-        if (!aboveThreshold && accFiltered > STEP_HIGH) {
-            aboveThreshold = true
-            if (now - lastStepAt > 300) {
-                lastStepAt = now
-                onStep()
+        if (accFiltered < STEP_LOW) belowValley = true
+        if (belowValley && accFiltered > STEP_HIGH) {
+            belowValley = false
+            val gap = now - lastStepAt
+            if (gap < 300) return
+            lastStepAt = now
+            if (gap > 2000) {
+                // Después de una pausa: esperamos a ver si sigues caminando
+                pendingSteps = 1
+                return
             }
-        } else if (aboveThreshold && accFiltered < STEP_LOW) {
-            aboveThreshold = false
+            if (pendingSteps in 1..2) {
+                pendingSteps++
+                if (pendingSteps < 3) return
+                // Ya son 3 seguidos: caminas de verdad, contamos también los dos de espera
+                pendingSteps = 0
+                onStep(); onStep()
+            }
+            onStep()
         }
     }
 
@@ -404,10 +470,101 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
         val widthM = floor.widthM
         val heightM = widthM / 0.75f
         // Sin límites: si caminas fuera del recuadro, el mapa se agranda para mostrarlo
-        val x = x0 + sin(heading) * STEP_M / widthM
-        val y = y0 - cos(heading) * STEP_M / heightM
+        val x = x0 + sin(heading) * stepM / widthM
+        val y = y0 - cos(heading) * stepM / heightM
+        walkDist += stepM
         _state.update { it.copy(walkX = x, walkY = y, steps = it.steps + 1) }
         sampleAt(x, y, force = false)
+    }
+
+    /**
+     * Tocaste dónde estás de verdad. Dos cosas:
+     * 1. El tramo caminado desde la última corrección se "endereza": cada punto se mueve una parte
+     *    del error, según cuánto habías caminado (los del principio casi nada, los del final todo).
+     * 2. Desde aquí empieza un tramo nuevo.
+     */
+    private fun correctWalk(x: Float, y: Float) {
+        val s = _state.value
+        val floor = s.selectedFloor ?: return
+        val px = s.walkX ?: return
+        val py = s.walkY ?: return
+        val widthM = floor.widthM
+        val heightM = floorH(widthM)
+        val now = System.currentTimeMillis()
+        val tx = x * widthM
+        val ty = y * heightM
+        val ex = tx - px * widthM
+        val ey = ty - py * heightM
+
+        // 1) Enderezar el tramo
+        val segLen = walkDist - anchorDist
+        val moved = ArrayList<WalkSample>()
+        if (segLen > 0.01f) {
+            walkSamples.filter { it.dist > anchorDist }.forEach { w ->
+                val k = ((w.dist - anchorDist) / segLen).coerceIn(0f, 1f)
+                w.xM += ex * k
+                w.yM += ey * k
+                moved += w
+            }
+        }
+
+        val info = tr("Camino corregido.")
+
+        // 3) Tramo nuevo desde aquí
+        anchorXM = tx
+        anchorYM = ty
+        anchorDist = walkDist
+        anchorAt = now
+        anchorSteps = s.steps
+        lastSampleX = x
+        lastSampleY = y
+        applyMoved(moved, floor.id, widthM) { it.copy(walkX = x, walkY = y, walkInfo = info) }
+    }
+
+    /**
+     * Gira todo el recorrido [deg] grados alrededor de donde empezaste (por si arrancaste
+     * mirando hacia otro lado). Los pasos que vengan después también siguen el giro.
+     */
+    fun rotateWalk(deg: Float) {
+        val s = _state.value
+        if (!s.walking) return
+        val floor = s.selectedFloor ?: return
+        val widthM = floor.widthM
+        val heightM = floorH(widthM)
+        val d = deg * PI_F / 180f
+        fun rot(xM: Float, yM: Float): Pair<Float, Float> {
+            val vx = xM - startXM
+            val vy = yM - startYM
+            val r = hypot(vx, vy)
+            if (r < 1e-4f) return xM to yM
+            val h = atan2(vx, -vy) + d
+            return (startXM + r * sin(h)) to (startYM - r * cos(h))
+        }
+        walkSamples.forEach { w -> rot(w.xM, w.yM).let { (a, b) -> w.xM = a; w.yM = b } }
+        rot(anchorXM, anchorYM).let { (a, b) -> anchorXM = a; anchorYM = b }
+        val (cx, cy) = rot((s.walkX ?: 0f) * widthM, (s.walkY ?: 0f) * heightM)
+        headingOffset += d
+        lastSampleX = cx / widthM
+        lastSampleY = cy / heightM
+        applyMoved(walkSamples.toList(), floor.id, widthM) {
+            it.copy(walkX = cx / widthM, walkY = cy / heightM, walkHeading = it.walkHeading + d, walkRotationDeg = it.walkRotationDeg + deg)
+        }
+    }
+
+    /** Guarda las nuevas posiciones de [moved] y actualiza la pantalla. */
+    private fun applyMoved(moved: List<WalkSample>, floorId: Long, widthM: Float, extra: (HeatMapState) -> HeatMapState) {
+        val heightM = floorH(widthM)
+        val byId = moved.associate { it.id to (it.xM / widthM to it.yM / heightM) }
+        _state.update { st ->
+            val pts = if (st.selectedFloorId != floorId) st.points else st.points.map { p ->
+                byId[p.id]?.let { (nx, ny) -> p.copy(x = nx, y = ny) } ?: p
+            }
+            extra(st.copy(points = pts))
+        }
+        if (byId.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            byId.forEach { (id, xy) -> repo.moveHeatPoint(id, xy.first, xy.second) }
+        }
     }
 
     /** Guarda la señal en el lugar actual si avanzaste lo suficiente desde la última muestra. */
@@ -423,7 +580,9 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
         lastSampleAt = now
         viewModelScope.launch {
             val mbps = s.liveMbps
+            val dist = walkDist
             val id = withContext(Dispatchers.IO) { repo.addHeatPoint(floor.id, x, y, rssi, null, mbps) }
+            if (_state.value.walking) walkSamples += WalkSample(id, x * floor.widthM, y * floorH(floor.widthM), dist)
             val point = HeatPoint(id = id, x = x, y = y, rssi = rssi, pingMs = null, mbps = mbps, at = now)
             _state.update { if (it.selectedFloorId == floor.id) it.copy(points = it.points + point) else it }
         }
@@ -547,10 +706,11 @@ class HeatMapViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private companion object {
-        /** Largo promedio de un paso, en metros. */
+        /** Largo promedio de un paso, en metros (la app lo ajusta con cada corrección). */
         const val STEP_M = 0.65f
-        /** Umbrales de aceleración (m/s²) para reconocer un paso. */
-        const val STEP_HIGH = 10.8f
-        const val STEP_LOW = 9.9f
+        const val PI_F = Math.PI.toFloat()
+        /** Umbrales de aceleración (m/s²) para reconocer un paso (la gravedad sola es ~9,8). */
+        const val STEP_HIGH = 11.4f
+        const val STEP_LOW = 9.3f
     }
 }

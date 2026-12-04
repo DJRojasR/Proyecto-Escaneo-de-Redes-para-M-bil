@@ -14,7 +14,7 @@ import com.xyntra.wifiscanner.net.DiscoveryMethod
 import com.xyntra.wifiscanner.net.HostSnapshot
 import com.xyntra.wifiscanner.net.NetworkScanner
 
-private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db", null, 8) {
+private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db", null, 10) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE devices (
@@ -83,6 +83,8 @@ private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db"
         migrateToV4(db)
         migrateToV5(db)
         migrateToV6(db)
+        migrateToV9(db)
+        migrateToV10(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -94,6 +96,32 @@ private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db"
         if (oldVersion < 6) migrateToV6(db)
         if (oldVersion < 7) migrateToV7(db)
         if (oldVersion < 8) migrateToV8(db)
+        if (oldVersion < 9) migrateToV9(db)
+        if (oldVersion < 10) migrateToV10(db)
+    }
+
+    /** Versión 10: fabricante y MAC que el usuario escribe a mano en el detalle del equipo. */
+    private fun migrateToV10(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE devices ADD COLUMN user_vendor TEXT")
+        db.execSQL("ALTER TABLE devices ADD COLUMN user_mac TEXT")
+    }
+
+    /** Versión 9 (Premium): plano de la casa (paredes, puertas, ventanas, ambientes y equipos). */
+    private fun migrateToV9(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE plan_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                floor_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                x1 REAL NOT NULL,
+                y1 REAL NOT NULL,
+                x2 REAL NOT NULL,
+                y2 REAL NOT NULL,
+                label TEXT,
+                device_id INTEGER
+            )"""
+        )
+        db.execSQL("CREATE INDEX idx_plan_items_floor ON plan_items(floor_id)")
     }
 
     /** Versión 7: velocidad del WiFi (Mbps) en cada punto medido. */
@@ -218,6 +246,9 @@ private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db"
  * (aparecer, desaparecer, cambiar de IP). Todas las funciones son bloqueantes:
  * llámalas desde Dispatchers.IO.
  */
+/** Ancho de un piso nuevo del plano / mapa de calor, en metros. */
+const val DEFAULT_FLOOR_WIDTH_M = 20f
+
 class DeviceRepository(context: Context) {
 
     private val helper = DbHelper(context.applicationContext)
@@ -326,6 +357,30 @@ class DeviceRepository(context: Context) {
             "network_key = ?", arrayOf(key))
     }
 
+    /**
+     * Pasa todos los datos de una red a otra clave (por ejemplo, cuando una red guardada sin
+     * nombre empieza a leerse con el nombre de su WiFi). Solo si la clave nueva no tiene datos.
+     */
+    fun moveNetworkKey(oldKey: String, newKey: String) {
+        if (oldKey == newKey) return
+        val database = db
+        database.beginTransaction()
+        try {
+            val taken = database.rawQuery(
+                "SELECT (SELECT COUNT(*) FROM networks WHERE network_key = ?) + (SELECT COUNT(*) FROM devices WHERE network_key = ?)",
+                arrayOf(newKey, newKey),
+            ).use { c -> c.moveToFirst() && c.getInt(0) > 0 }
+            if (taken) return
+            val values = ContentValues().apply { put("network_key", newKey) }
+            for (table in listOf("networks", "devices", "scans", "scan_devices", "events", "heat_floors", "speed_tests")) {
+                database.update(table, values, "network_key = ?", arrayOf(oldKey))
+            }
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
+    }
+
     /** Olvida una red guardada con todos sus dispositivos e historial. */
     fun deleteNetwork(key: String) {
         val database = db
@@ -356,6 +411,17 @@ class DeviceRepository(context: Context) {
     fun updateGroup(id: Long, group: String?) {
         db.update("devices", ContentValues().apply { put("group_name", group?.trim()?.takeIf { it.isNotEmpty() }?.take(30)) },
             "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Fabricante/modelo escrito por el usuario; vacío = volver a lo que anuncia el equipo. */
+    fun updateUserVendor(id: Long, vendor: String?) {
+        db.update("devices", ContentValues().apply { put("user_vendor", vendor?.trim()?.takeIf { it.isNotEmpty() }?.take(60)) },
+            "id = ?", arrayOf(id.toString()))
+    }
+
+    /** MAC escrita por el usuario (ya normalizada como AA:BB:CC:11:22:33); null = borrarla. */
+    fun updateUserMac(id: Long, mac: String?) {
+        db.update("devices", ContentValues().apply { put("user_mac", mac) }, "id = ?", arrayOf(id.toString()))
     }
 
     fun updateIcon(id: Long, icon: String?) {
@@ -474,7 +540,34 @@ class DeviceRepository(context: Context) {
             put("name", name)
             put("position", next)
             put("created_at", System.currentTimeMillis())
+            // Pisos nuevos más amplios: entran casas grandes sin tener que agrandarlos
+            put("width_m", DEFAULT_FLOOR_WIDTH_M)
         })
+    }
+
+    /**
+     * Cambia el ancho del piso SIN estirar lo dibujado: paredes, equipos, mediciones y el router
+     * conservan su tamaño real en metros, y el espacio nuevo queda repartido alrededor.
+     * (Todo se guarda en fracciones 0..1 del piso, así que se recalculan con el centro fijo.)
+     */
+    fun resizeFloorKeepingDrawing(id: Long, oldWidthM: Float, newWidthM: Float) {
+        if (oldWidthM <= 0f || newWidthM <= 0f) return
+        val f = oldWidthM / newWidthM
+        val idArg = arrayOf(id.toString())
+        fun e(col: String) = "0.5 + ($col - 0.5) * $f"
+        db.beginTransaction()
+        try {
+            db.execSQL("UPDATE plan_items SET x1 = ${e("x1")}, y1 = ${e("y1")}, x2 = ${e("x2")}, y2 = ${e("y2")} WHERE floor_id = ?", idArg)
+            db.execSQL("UPDATE heat_points SET x = ${e("x")}, y = ${e("y")} WHERE floor_id = ?", idArg)
+            db.execSQL(
+                "UPDATE heat_floors SET width_m = ?, router_x = CASE WHEN router_x IS NULL THEN NULL ELSE ${e("router_x")} END, " +
+                    "router_y = CASE WHEN router_y IS NULL THEN NULL ELSE ${e("router_y")} END WHERE id = ?",
+                arrayOf(newWidthM.toString(), id.toString()),
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun heatFloor(id: Long): HeatFloor? =
@@ -504,8 +597,57 @@ class DeviceRepository(context: Context) {
     }
 
     fun deleteHeatFloor(id: Long) {
+        db.delete("plan_items", "floor_id = ?", arrayOf(id.toString()))
         db.delete("heat_points", "floor_id = ?", arrayOf(id.toString()))
         db.delete("heat_floors", "id = ?", arrayOf(id.toString()))
+    }
+
+    // ------------------------------------------------------------------ plano de la casa
+
+    fun planItems(floorId: Long): List<PlanItem> =
+        db.rawQuery(
+            "SELECT id, kind, x1, y1, x2, y2, label, device_id FROM plan_items WHERE floor_id = ? ORDER BY id",
+            arrayOf(floorId.toString()),
+        ).use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val kind = PlanKind.entries.firstOrNull { it.name == c.getString(1) } ?: continue
+                    add(
+                        PlanItem(
+                            id = c.getLong(0), floorId = floorId, kind = kind,
+                            x1 = c.getFloat(2), y1 = c.getFloat(3), x2 = c.getFloat(4), y2 = c.getFloat(5),
+                            label = if (c.isNull(6)) null else c.getString(6),
+                            deviceId = if (c.isNull(7)) null else c.getLong(7),
+                        )
+                    )
+                }
+            }
+        }
+
+    fun addPlanItem(
+        floorId: Long, kind: PlanKind, x1: Float, y1: Float, x2: Float = x1, y2: Float = y1,
+        label: String? = null, deviceId: Long? = null,
+    ): Long =
+        db.insert("plan_items", null, ContentValues().apply {
+            put("floor_id", floorId)
+            put("kind", kind.name)
+            put("x1", x1); put("y1", y1); put("x2", x2); put("y2", y2)
+            if (label != null) put("label", label) else putNull("label")
+            if (deviceId != null) put("device_id", deviceId) else putNull("device_id")
+        })
+
+    fun movePlanItem(id: Long, x1: Float, y1: Float, x2: Float, y2: Float) {
+        db.update("plan_items", ContentValues().apply {
+            put("x1", x1); put("y1", y1); put("x2", x2); put("y2", y2)
+        }, "id = ?", arrayOf(id.toString()))
+    }
+
+    fun deletePlanItem(id: Long) {
+        db.delete("plan_items", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun clearPlan(floorId: Long) {
+        db.delete("plan_items", "floor_id = ?", arrayOf(floorId.toString()))
     }
 
     fun heatPoints(floorId: Long): List<HeatPoint> =
@@ -837,6 +979,8 @@ class DeviceRepository(context: Context) {
         isSelf = long("is_self") != 0L,
         groupName = str("group_name"),
         customIcon = str("custom_icon"),
+        userVendor = str("user_vendor"),
+        userMac = str("user_mac"),
     )
 
     private fun Cursor.toNetwork() = NetworkProfile(

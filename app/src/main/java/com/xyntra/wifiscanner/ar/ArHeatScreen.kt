@@ -98,6 +98,9 @@ fun ArHeatScreen(vm: ArHeatViewModel, floorId: Long, startX: Float, startY: Floa
     var finishing by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
     var stuck by remember { mutableStateOf(false) }
+    // En varios teléfonos la cámara de ARCore falla o queda en negro la primera vez y abre a la
+    // segunda. Por eso reintentamos solos hasta AUTO_CAMERA_RETRIES veces antes de molestar al usuario.
+    var autoRetries by remember { mutableStateOf(0) }
 
     val retryCamera: () -> Unit = {
         runCatching { session?.close() }
@@ -152,10 +155,20 @@ fun ArHeatScreen(vm: ArHeatViewModel, floorId: Long, startX: Float, startY: Floa
     LaunchedEffect(session, hasFrame, error, permissionDenied, retry) {
         stuck = false
         if (session != null && !hasFrame && error == null && !permissionDenied) {
-            kotlinx.coroutines.delay(6000)
+            // Los reintentos automáticos esperan menos; el último, lo normal.
+            kotlinx.coroutines.delay(if (autoRetries < AUTO_CAMERA_RETRIES) 4000 else 6000)
             stuck = true
         }
     }
+    // Reintento automático: si la cámara falló o quedó en negro, volvemos a abrirla solos.
+    LaunchedEffect(stuck, error) {
+        if ((stuck || error != null) && !permissionDenied && autoRetries < AUTO_CAMERA_RETRIES) {
+            kotlinx.coroutines.delay(500)
+            autoRetries++
+            retryCamera()
+        }
+    }
+    val cameraFailed = (stuck || error != null) && autoRetries >= AUTO_CAMERA_RETRIES
 
     DisposableEffect(lifecycleOwner, hasPermission, retry) {
         fun resume() {
@@ -280,6 +293,8 @@ fun ArHeatScreen(vm: ArHeatViewModel, floorId: Long, startX: Float, startY: Floa
             val torchTip = if (!torchOn && !torchUnsupported) " " + tr("Toca la linterna de arriba a la derecha.") else ""
             val hint = when {
                 permissionDenied -> tr("Para usar la realidad aumentada necesitamos permiso para usar la cámara. Si prefieres, usa el modo caminata.")
+                // Mientras reintentamos solos, el usuario solo ve que la cámara se está preparando
+                (stuck || error != null) && !cameraFailed -> tr("Preparando la cámara…")
                 error != null -> error
                 stuck -> tr("La cámara no se abrió (quedó en negro). Toca \"Reintentar\"; si sigue igual, cierra la pantalla y vuelve a entrar.")
                 session == null -> tr("Preparando la cámara…")
@@ -306,7 +321,7 @@ fun ArHeatScreen(vm: ArHeatViewModel, floorId: Long, startX: Float, startY: Floa
                 else -> tr("Consejo: gira despacio y mantén el piso a la vista. Si el mapa se mueve un poco, se corrige solo al volver a un lugar conocido.")
             }
             hint?.let { Bubble(it) }
-            if (stuck || error != null) {
+            if (cameraFailed) {
                 Spacer(Modifier.height(8.dp))
                 Button(onClick = retryCamera) { Text(tr("Reintentar")) }
             }
@@ -432,3 +447,6 @@ private fun displayRotation(activity: Activity?): Int {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) activity.display?.rotation ?: 0
     else activity.windowManager.defaultDisplay.rotation
 }
+
+/** Cuántas veces reintentamos abrir la cámara solos antes de preguntarle al usuario. */
+private const val AUTO_CAMERA_RETRIES = 2

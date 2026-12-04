@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copia de seguridad (Android 11 o anterior). Igual que data_extraction_rules.xml:
-     `xyntra.db` guarda el inventario de la red del usuario y no se incluye aquí para
-     que no se suba a la copia de seguridad de Google. -->
+<!-- Android 11 o anterior. Con allowBackup="false" Android no hace copias de la app;
+     igual dejamos fuera la compra y los anuncios por si algún día se reactiva. -->
 <full-backup-content>
     <include domain="sharedpref" path="." />
+    <exclude domain="sharedpref" path="premium.xml" />
+    <exclude domain="sharedpref" path="ads.xml" />
 </full-backup-content>

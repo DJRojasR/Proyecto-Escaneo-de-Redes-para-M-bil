@@ -22,6 +22,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import com.xyntra.wifiscanner.ui.screens.DevicesScreen
 import androidx.compose.material.icons.outlined.History
@@ -40,15 +41,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import com.xyntra.wifiscanner.ui.components.LocalOpenPremium
+import com.xyntra.wifiscanner.ui.components.PremiumToolEntry
 import com.xyntra.wifiscanner.ui.screens.ExportScreen
 import com.xyntra.wifiscanner.ar.ArHeatScreen
 import com.xyntra.wifiscanner.ui.screens.HeatMapScreen
 import com.xyntra.wifiscanner.ui.screens.LatencyScreen
 import com.xyntra.wifiscanner.ui.screens.MonitorScreen
+import com.xyntra.wifiscanner.ui.screens.NetworkMapScreen
+import com.xyntra.wifiscanner.ui.screens.PlanScreen
 import com.xyntra.wifiscanner.ui.screens.NetworkDetailScreen
 import com.xyntra.wifiscanner.ui.screens.NetworksScreen
 import com.xyntra.wifiscanner.ui.screens.PremiumScreen
-import com.xyntra.wifiscanner.ui.screens.SecurityScreen
+import com.xyntra.wifiscanner.ui.screens.NetworkCheckupScreen
 import com.xyntra.wifiscanner.ui.screens.SpeedTestScreen
 import com.xyntra.wifiscanner.ui.screens.ToolsActions
 import androidx.compose.runtime.getValue
@@ -87,8 +91,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.xyntra.wifiscanner.XyntraApp
 import com.xyntra.wifiscanner.ui.screens.DeviceDetailScreen
-import com.xyntra.wifiscanner.ui.screens.DiagnosticsScreen
 import com.xyntra.wifiscanner.ui.screens.WifiSecurityScreen
+import com.xyntra.wifiscanner.ui.screens.WifiAnalyzerScreen
 import com.xyntra.wifiscanner.ui.screens.WifiQrScreen
 import com.xyntra.wifiscanner.ui.screens.HistoryScreen
 import com.xyntra.wifiscanner.ui.screens.HomeScreen
@@ -107,6 +111,10 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
  * - Historial: qué pasó en la red.
  * - Herramientas: diagnóstico, velocidad, seguridad… y Ajustes.
  */
+/** Cambio entre pestañas de la barra de abajo (se anima con fundido, no con desplazamiento). */
+private fun isTabSwitch(from: String?, to: String?): Boolean =
+    tabs.any { it.route == from } && tabs.any { it.route == to }
+
 private val tabs = listOf(
     Tab("red", tr("Inicio"), Icons.Outlined.Home, Icons.Filled.Home),
     Tab("dispositivos", tr("Dispositivos"), Icons.Outlined.Devices, Icons.Filled.Devices),
@@ -125,7 +133,7 @@ object RouteWhitelist {
 
     fun isAllowed(route: String?): Boolean {
         if (route == null || route.length > MAX_LENGTH) return false
-        return route == "red" || route == "premium" || devicePattern.matches(route)
+        return route == "red" || route == "dispositivos" || route == "premium" || devicePattern.matches(route)
     }
 }
 
@@ -160,6 +168,10 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     // Herramientas gratis: un anuncio al abrirlas (si toca) y luego quedan libres un rato
     val openFreeTool: (String) -> Unit = { target ->
         app.ads.openFreeTool(activity) { nav.navigate(target) { launchSingleTop = true } }
+    }
+    // Herramientas Premium: con Premium entran directo; si no, un anuncio de video y 10 minutos libres
+    val openPremiumTool: (String) -> Unit = { target ->
+        app.ads.openPremiumTool(activity) { nav.navigate(target) { launchSingleTop = true } }
     }
     // Cambiar de pestaña conservando el estado de cada una
     val openTab: (String) -> Unit = { target ->
@@ -257,12 +269,25 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
             navController = nav,
             startDestination = "red",
             modifier = Modifier.padding(bottom = padding.calculateBottomPadding()),
-            // Transiciones suaves y cortas: fundido entre pestañas y un leve desplazamiento
-            // al entrar a una pantalla de detalle.
-            enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 14 } },
-            exitTransition = { fadeOut(tween(140)) },
-            popEnterTransition = { fadeIn(tween(220)) },
-            popExitTransition = { fadeOut(tween(140)) + slideOutHorizontally(tween(220)) { it / 14 } },
+            // Transiciones estilo iPhone: la pantalla nueva entra desde la derecha y la anterior
+            // se corre un poco a la izquierda; al volver, sale hacia la derecha.
+            // Entre pestañas de la barra de abajo, solo un fundido.
+            enterTransition = {
+                if (isTabSwitch(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
+                else slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it }
+            },
+            exitTransition = {
+                if (isTabSwitch(initialState.destination.route, targetState.destination.route)) fadeOut(tween(150))
+                else slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 4 } + fadeOut(tween(320), targetAlpha = 0.6f)
+            },
+            popEnterTransition = {
+                if (isTabSwitch(initialState.destination.route, targetState.destination.route)) fadeIn(tween(200))
+                else slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 4 } + fadeIn(tween(320), initialAlpha = 0.6f)
+            },
+            popExitTransition = {
+                if (isTabSwitch(initialState.destination.route, targetState.destination.route)) fadeOut(tween(150))
+                else slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { it }
+            },
         ) {
             composable("red") {
                 HomeScreen(
@@ -274,6 +299,7 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                     onWifiSecurity = { nav.navigate("seguridad_wifi") },
                     onOpenDevices = { openTab("dispositivos") },
                     onSettings = { nav.navigate("ajustes") },
+                    onMonitor = { nav.navigate("vigilancia") { launchSingleTop = true } },
                 )
             }
             composable("dispositivos") {
@@ -302,22 +328,42 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                 ToolsScreen(
                     ToolsActions(
                         onManual = { nav.navigate("manual?ip=") },
-                        onDiagnostics = { openFreeTool("diagnostico") },
                         onWifiSecurity = { nav.navigate("seguridad_wifi") },
                         onWifiQr = { nav.navigate("wifi_qr") },
                         onLearn = { nav.navigate("aprende") },
                         onSettings = { nav.navigate("ajustes") },
                         onPremium = openPremium,
-                        onMonitor = { nav.navigate("vigilancia") },
-                        onSecurity = { nav.navigate("seguridad") },
-                        onLatency = { nav.navigate("latencia") },
+                        onMonitor = { openFreeTool("vigilancia") },
+                        onSecurity = { openFreeTool("seguridad") },
+                        onLatency = { openPremiumTool("latencia") },
                         onNetworks = { openFreeTool("redes") },
-                        onExport = { nav.navigate("exportar") },
+                        onExport = { openFreeTool("exportar") },
                         onSpeed = { openFreeTool("velocidad") },
-                        onHeatMap = { nav.navigate("mapa_calor") },
+                        onHeatMap = { openPremiumTool("mapa_calor") },
                         onIpManager = { openFreeTool("ips") },
+                        onNetworkMap = { openPremiumTool("mapa_red") },
+                        onPlan = { openPremiumTool("plano") },
+                        onChannels = { openFreeTool("canales") },
                     )
                 )
+            }
+            composable("mapa_red") {
+                PremiumToolEntry {
+                    NetworkMapScreen(
+                        vm = mainVm,
+                        onOpenDevice = { id -> nav.navigate("dispositivo/$id") },
+                        onBack = { nav.popBackStack() },
+                    )
+                }
+            }
+            composable("plano") {
+                PremiumToolEntry {
+                    PlanScreen(
+                        vm = viewModel(),
+                        onOpenHeatMap = { openPremiumTool("mapa_calor") },
+                        onBack = { nav.popBackStack() },
+                    )
+                }
             }
             composable("premium") {
                 PremiumScreen(premium = app.premium, activity = activity, onBack = { nav.popBackStack() })
@@ -325,19 +371,28 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
             composable("vigilancia") {
                 MonitorScreen(onBack = { nav.popBackStack() })
             }
+            // Revisión de tu red (Premium): seguridad + diagnóstico de conexión en una sola herramienta
             composable("seguridad") {
-                SecurityScreen(
-                    vm = viewModel(),
-                    onOpenDevice = { id -> nav.navigate("dispositivo/$id") },
-                    onBack = { nav.popBackStack() },
-                )
+                // Ahora es gratis: se abre completa para todos (como si tuviera el pase Premium)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.xyntra.wifiscanner.ui.components.LocalPremiumToolPass provides true,
+                ) {
+                    NetworkCheckupScreen(
+                        securityVm = viewModel(),
+                        toolsVm = toolsVm,
+                        onOpenDevice = { id -> nav.navigate("dispositivo/$id") },
+                        onBack = { nav.popBackStack() },
+                    )
+                }
             }
             composable("mapa_calor") {
-                HeatMapScreen(
-                    vm = viewModel(),
-                    onOpenAr = { floorId, x, y -> nav.navigate("mapa_calor_ar/$floorId/$x/$y") },
-                    onBack = { nav.popBackStack() },
-                )
+                PremiumToolEntry {
+                    HeatMapScreen(
+                        vm = viewModel(),
+                        onOpenAr = { floorId, x, y -> nav.navigate("mapa_calor_ar/$floorId/$x/$y") },
+                        onBack = { nav.popBackStack() },
+                    )
+                }
             }
             composable("mapa_calor_ar/{floor}/{x}/{y}") { entry ->
                 val args = entry.arguments
@@ -350,7 +405,9 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                 )
             }
             composable("latencia") {
-                LatencyScreen(vm = viewModel(), onBack = { nav.popBackStack() })
+                PremiumToolEntry {
+                    LatencyScreen(vm = viewModel(), onBack = { nav.popBackStack() })
+                }
             }
             composable("redes") { entry ->
                 val vm: NetworksViewModel = viewModel(entry)
@@ -405,14 +462,14 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                     onBack = { nav.popBackStack() },
                 )
             }
+            composable("canales") {
+                WifiAnalyzerScreen(vm = viewModel(), onBack = { nav.popBackStack() })
+            }
             composable("wifi_qr") {
                 WifiQrScreen(onBack = { nav.popBackStack() })
             }
             composable("seguridad_wifi") {
                 WifiSecurityScreen(vm = toolsVm, onBack = { nav.popBackStack() })
-            }
-            composable("diagnostico") {
-                DiagnosticsScreen(vm = toolsVm, onBack = { nav.popBackStack() })
             }
             composable("aprende") {
                 LearnScreen(onBack = { nav.popBackStack() })

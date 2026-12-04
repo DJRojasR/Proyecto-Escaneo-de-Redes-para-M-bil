@@ -49,6 +49,9 @@ import com.xyntra.wifiscanner.ui.ScreenScaffold
 import com.xyntra.wifiscanner.ui.components.LockedCard
 import com.xyntra.wifiscanner.ui.components.SectionTitle
 import com.xyntra.wifiscanner.ui.components.rememberIsPremium
+import com.xyntra.wifiscanner.ui.components.rememberIsRealPremium
+import com.xyntra.wifiscanner.ui.components.ProTag
+import com.xyntra.wifiscanner.ui.components.ProFeatureDialog
 import com.xyntra.wifiscanner.ui.theme.StatusColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -59,6 +62,8 @@ fun MonitorScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as XyntraApp
     val isPremium = rememberIsPremium()
+    // Las funciones Pro solo se activan con Premium pagado (no con el video)
+    val realPremium = rememberIsRealPremium()
     val m by app.settings.monitor.collectAsStateWithLifecycle()
 
     var currentKey by remember { mutableStateOf<String?>(null) }
@@ -77,7 +82,7 @@ fun MonitorScreen(onBack: () -> Unit) {
 
     fun save(new: MonitorSettings) {
         app.settings.setMonitor(new)
-        MonitorScheduler.apply(app, new, isPremium, reschedule = true)
+        MonitorScheduler.apply(app, new, reschedule = true)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -106,15 +111,6 @@ fun MonitorScreen(onBack: () -> Unit) {
                 tr("XYNTRA puede revisar tu red sola, aunque no abras la app, y avisarte si se conecta alguien que no conoces."),
                 style = MaterialTheme.typography.bodyMedium,
             )
-
-            if (!isPremium) {
-                LockedCard(
-                    title = tr("Vigilancia y alerta de intrusos"),
-                    text = tr("Escaneos automáticos cada 15, 30 o 60 minutos, un escaneo diario a la hora que elijas y una notificación cuando aparece un equipo desconocido."),
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                return@Column
-            }
 
             BatteryWarningCard()
 
@@ -215,6 +211,87 @@ fun MonitorScreen(onBack: () -> Unit) {
                     )
                 },
             )
+            ListItem(
+                headlineContent = { Text(tr("Avisarme también cuando vuelve un desconocido")) },
+                supportingContent = {
+                    Text(tr("Si un equipo que no marcaste como conocido se desconecta y después vuelve, también te avisamos."))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = m.notifyIntruders && m.notifyUnknownBack,
+                        enabled = m.notifyIntruders,
+                        onCheckedChange = { on -> save(m.copy(notifyUnknownBack = on)) },
+                    )
+                },
+            )
+            ListItem(
+                headlineContent = { Text(tr("Avisarme en cada revisión")) },
+                supportingContent = {
+                    Text(tr("Un aviso silencioso con el resumen: cuántos equipos hay y si apareció alguno nuevo. Sirve para saber que la vigilancia está funcionando."))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = m.notifyEachScan,
+                        onCheckedChange = { on ->
+                            save(m.copy(notifyEachScan = on))
+                            if (on) ensureNotificationPermission()
+                        },
+                    )
+                },
+            )
+
+            // ---------- Pro: caídas de Internet
+            var proInfo by remember { mutableStateOf(false) }
+            ListItem(
+                modifier = if (realPremium) Modifier else Modifier.clickable { proInfo = true },
+                headlineContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Avisarme si se cae el Internet"))
+                        if (!realPremium) {
+                            Spacer(Modifier.width(8.dp))
+                            ProTag()
+                        }
+                    }
+                },
+                supportingContent = {
+                    Text(tr("En cada revisión comprobamos si hay salida a Internet. Te avisamos cuando se cae y cuando vuelve, con cuánto tiempo estuvo caído."))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = realPremium && m.notifyInternetDown,
+                        onCheckedChange = { on ->
+                            if (!realPremium) proInfo = true
+                            else {
+                                save(m.copy(notifyInternetDown = on))
+                                if (on) ensureNotificationPermission()
+                            }
+                        },
+                    )
+                },
+            )
+            if (proInfo) {
+                ProFeatureDialog(
+                    title = tr("Aviso de caídas de Internet"),
+                    text = tr("XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve."),
+                    onDismiss = { proInfo = false },
+                )
+            }
+
+            // ---------- Comprobar que todo funciona
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    lastAutoText(app.settings.lastAutoScanAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.OutlinedButton(onClick = {
+                    if (Notifier.canNotify(context)) Notifier.notifyTest(context) else ensureNotificationPermission()
+                }) { Text(tr("Probar aviso")) }
+            }
 
             Text(
                 tr("Para ahorrar batería, Android puede retrasar un poco los escaneos automáticos y no los hace con la batería baja. Cada escaneo dura unos segundos y usa muy pocos datos (todo queda dentro de tu red)."),
@@ -224,4 +301,11 @@ fun MonitorScreen(onBack: () -> Unit) {
             )
         }
     }
+}
+
+/** "Última revisión automática: hoy 18:30" (o que todavía no corrió ninguna). */
+private fun lastAutoText(at: Long): String {
+    if (at <= 0L) return tr("Todavía no hubo una revisión automática.")
+    val fmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault())
+    return tr("Última revisión automática: %1\$s", fmt.format(java.util.Date(at)))
 }

@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Copia de seguridad (Android 12+). `xyntra.db` guarda el inventario de la red del
-     usuario (IPs, nombres de dispositivos, puertos, mapa de calor), así que NO se
-     incluye en `cloud-backup` (se subiría a la copia de seguridad de Google del
-     usuario). Sí se incluye en `device-transfer`, que transfiere datos directamente
-     entre los dos teléfonos del propio usuario sin pasar por servidores de Google,
-     para que no se pierda al cambiar de equipo. Las preferencias (ajustes, idioma,
-     estado de compra) son de sensibilidad baja y sí viajan en ambos casos. -->
+<!-- Copia de seguridad y cambio de teléfono (Android 12+).
+     - cloud-backup: la app NO sube nada a la copia de Google (allowBackup="false").
+     - device-transfer: al pasar de un teléfono a otro (directo, sin servidores de Google)
+       viajan la base de datos (equipos, planos, mapas) y los ajustes.
+     - Nunca viajan el estado de compra ni los tiempos libres de anuncios (premium.xml y
+       ads.xml): así nadie puede "regalarse" Premium editando una copia. Premium se
+       recupera solo desde Google Play con la misma cuenta. -->
 <data-extraction-rules>
     <cloud-backup>
-        <include domain="sharedpref" path="." />
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="xyntra.db" />
         <include domain="sharedpref" path="." />
+        <exclude domain="sharedpref" path="premium.xml" />
+        <exclude domain="sharedpref" path="ads.xml" />
     </device-transfer>
 </data-extraction-rules>

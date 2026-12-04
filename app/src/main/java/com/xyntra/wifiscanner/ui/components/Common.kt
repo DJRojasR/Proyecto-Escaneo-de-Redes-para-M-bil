@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.DeviceHub
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -505,13 +506,21 @@ fun ExplainRow(
     modifier: Modifier = Modifier,
     mono: Boolean = false,
     missing: Boolean = false,
+    /** Si no es null, tocar la fila permite escribir el dato (se muestra un lápiz). */
+    onEdit: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Row(
         modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
-            .then(if (explanation != null) Modifier.clickable { open = true } else Modifier)
+            .then(
+                when {
+                    onEdit != null -> Modifier.clickable(onClick = onEdit)
+                    explanation != null -> Modifier.clickable { open = true }
+                    else -> Modifier
+                },
+            )
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -525,8 +534,22 @@ fun ExplainRow(
                     mono -> MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum")
                     else -> MaterialTheme.typography.bodyLarge
                 },
-                color = if (missing) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface,
+                color = when {
+                    missing && onEdit != null -> MaterialTheme.colorScheme.primary
+                    missing -> MaterialTheme.colorScheme.outline
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
             )
+        }
+        if (onEdit != null) {
+            IconButton(onClick = onEdit) {
+                Icon(
+                    Icons.Outlined.Edit,
+                    contentDescription = tr("Editar"),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         if (explanation != null) {
             IconButton(onClick = { open = true }) {

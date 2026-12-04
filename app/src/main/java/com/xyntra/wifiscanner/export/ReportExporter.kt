@@ -55,7 +55,7 @@ object ReportExporter {
             sb.appendLine(
                 row(
                     data.network.displayName, d.displayName, d.ip, d.type.label, d.groupName.orEmpty(),
-                    d.vendor.orEmpty(), d.model.orEmpty(),
+                    d.shownVendor.orEmpty(), d.shownModel.orEmpty(),
                     if (data.isOnline(d)) tr("En línea") else tr("Visto antes"),
                     if (d.trusted) tr("Sí") else "No",
                     d.openPorts.sorted().joinToString(" "),

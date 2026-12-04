@@ -1,0 +1,41 @@
+¿Quién está usando tu WiFi? XYNTRA escanea tu red en segundos y te muestra cada dispositivo conectado: teléfonos, laptops, televisores, cámaras, consolas y equipos inteligentes, con su nombre, fabricante y dirección IP.
+
+Fácil de entender, sin palabras raras: cada dato viene con una explicación clara, para que sepas qué es cada equipo y si debes preocuparte.
+
+ESCANEA TU RED
+• Lista de todos los dispositivos conectados a tu WiFi
+• Fabricante, tipo de equipo y dirección IP
+• Ponle nombre, ícono y grupo a cada dispositivo
+• Detecta equipos nuevos o desconocidos
+• Historial de los últimos 7 días
+
+HERRAMIENTAS GRATIS
+• Prueba de velocidad: bajada, subida y latencia
+• Analizador de canales WiFi: mira las redes de tus vecinos y en qué canal poner tu router para tener menos interferencia
+• Seguridad de tu WiFi: revisa qué protección usa tu red (WPA2, WPA3, WPS)
+• IP Manager y Mis redes
+• Compartir tu WiFi con un código QR, sin dictar la contraseña
+• Reportes en PDF y CSV de tu red
+• Alerta de intrusos: revisamos tu red cada 15, 30 o 60 minutos y te avisamos si se conecta alguien desconocido
+• Escaneos programados cada día
+• Alertas por equipo: te avisamos si se desconecta, cambia de IP o abre un puerto nuevo
+
+XYNTRA PREMIUM
+Úsalas con un video corto (quedan libres 15 minutos) o desbloquea todo sin anuncios con una suscripción mensual o anual:
+• Sin anuncios en toda la app
+• Mapa de red: un diagrama con el router al centro y cada equipo conectado
+• Plano de tu casa: dibuja paredes y ambientes, coloca tus equipos y mira la señal en cada habitación
+• Revisión de tu red: puntaje de seguridad, detección de cámaras y equipos riesgosos, y diagnóstico de conexión para saber si la lentitud viene de tu WiFi, tu router o tu proveedor
+• Monitor de latencia en vivo
+• Mapa de calor WiFi: encuentra las zonas sin señal de tu casa, piso por piso
+• Historial completo e historial de velocidad con gráfico
+• Varias redes: casa, trabajo y más, cada una con su inventario
+• Widget para la pantalla de inicio
+
+TU PRIVACIDAD
+La información de tu red se guarda solo en tu teléfono. No necesitas crear una cuenta. Modo oscuro y claro, y disponible en 12 idiomas.
+
+USO RESPONSABLE
+XYNTRA está pensada para revisar tus propias redes o redes que tengas permiso de revisar.
+
+La versión gratis incluye anuncios. Las herramientas gratis se abren después de un anuncio corto. La suscripción se renueva cada mes o cada año, según el plan, y puedes cancelarla cuando quieras desde Google Play.

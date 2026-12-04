@@ -308,6 +308,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 app.ads.onScanCompleted()
+                // Alertas de cada equipo (gratis): también se revisan al escanear a mano, no solo
+                // en la Vigilancia en segundo plano.
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val now = System.currentTimeMillis()
+                        val devices = repo.devices(net.key)
+                        val events = repo.eventsBetween(net.key, started, now)
+                        com.xyntra.wifiscanner.monitor.AlertEngine
+                            .evaluate(repo, net.key, devices, events, now)
+                            .forEach { alert ->
+                                com.xyntra.wifiscanner.monitor.Notifier.notifyDeviceAlert(
+                                    app, alert.device.id, alert.device.displayName, alert.message,
+                                )
+                            }
+                    }
+                }
                 DevicesWidget.updateAll(app)
                 _home.update { it.copy(newDevices = summary.newDevices) }
                 completed = true
@@ -466,7 +482,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 id = d.id,
                 ip = d.ip,
                 title = d.displayName,
-                subtitle = subtitleFor(d.type, d.ip, d.vendor, d.model, d.alias != null, d.name),
+                subtitle = subtitleFor(d.type, d.ip, d.shownVendor, d.shownModel, d.alias != null, d.name),
                 type = d.type,
                 presence = presence,
                 isNew = !d.trusted,

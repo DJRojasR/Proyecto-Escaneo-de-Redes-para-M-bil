@@ -13,6 +13,10 @@ enum class ThemeColor(val label: String) {
     TEAL(tr("Verde azulado")),
     PURPLE(tr("Violeta")),
     ORANGE(tr("Atardecer")),
+    PINK(tr("Rosado")),
+    SKY(tr("Celeste")),
+    GREEN(tr("Verde")),
+    RED(tr("Rojo")),
 }
 
 enum class DarkMode(val label: String) {
@@ -37,6 +41,12 @@ data class MonitorSettings(
     val networkKey: String? = null,
     /** Avisar con una notificación cuando aparece un equipo desconocido. */
     val notifyIntruders: Boolean = true,
+    /** Avisar también cuando vuelve a conectarse un equipo que no marcaste como conocido. */
+    val notifyUnknownBack: Boolean = true,
+    /** Un aviso silencioso con el resumen de cada revisión automática. */
+    val notifyEachScan: Boolean = false,
+    /** Premium: avisar cuando se cae el Internet y cuando vuelve. */
+    val notifyInternetDown: Boolean = false,
 )
 
 /** Preferencias del usuario guardadas en el teléfono. */
@@ -64,6 +74,9 @@ class AppSettings(context: Context) {
             .putInt("daily_minute", m.dailyMinute)
             .putString("monitor_network", m.networkKey)
             .putBoolean("notify_intruders", m.notifyIntruders)
+            .putBoolean("notify_unknown_back", m.notifyUnknownBack)
+            .putBoolean("notify_each_scan", m.notifyEachScan)
+            .putBoolean("notify_internet_down", m.notifyInternetDown)
             .apply()
         _monitor.value = m
     }
@@ -77,6 +90,11 @@ class AppSettings(context: Context) {
     var planMbps: Int
         get() = prefs.getInt("plan_mbps", 0)
         set(v) = prefs.edit().putInt("plan_mbps", v).apply()
+
+    /** Desde cuándo el Internet no responde (0 = funciona). Para el aviso de caídas (Premium). */
+    var internetDownSince: Long
+        get() = prefs.getLong("internet_down_since", 0L)
+        set(v) = prefs.edit().putLong("internet_down_since", v).apply()
 
     /** Cuándo corrió por última vez un escaneo automático (para avisar si la batería los frena). */
     var lastAutoScanAt: Long
@@ -98,6 +116,9 @@ class AppSettings(context: Context) {
         dailyMinute = prefs.getInt("daily_minute", 0),
         networkKey = prefs.getString("monitor_network", null),
         notifyIntruders = prefs.getBoolean("notify_intruders", true),
+        notifyUnknownBack = prefs.getBoolean("notify_unknown_back", true),
+        notifyEachScan = prefs.getBoolean("notify_each_scan", false),
+        notifyInternetDown = prefs.getBoolean("notify_internet_down", false),
     )
 
     companion object {

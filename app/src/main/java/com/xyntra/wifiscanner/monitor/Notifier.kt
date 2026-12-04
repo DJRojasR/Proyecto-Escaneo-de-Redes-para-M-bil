@@ -22,7 +22,13 @@ object Notifier {
 
     const val CHANNEL_INTRUDERS = "intrusos"
     const val CHANNEL_DEVICE_ALERTS = "alertas_dispositivo"
+    const val CHANNEL_SUMMARY = "resumen_revision"
+    const val CHANNEL_INTERNET = "internet_caido"
     private const val ID_INTRUDERS = 1001
+    private const val ID_SUMMARY = 1002
+    private const val ID_INTERNET = 1003
+    private const val ID_TEST = 1004
+    private const val ID_UNKNOWN_BACK = 1005
     private const val ID_DEVICE_ALERT_BASE = 2000
 
     fun createChannels(context: Context) {
@@ -43,6 +49,91 @@ object Notifier {
             description = tr("Avisos de las reglas que configuraste en cada equipo: desconexión, puertos nuevos, reconexión o cambio de IP.")
         }
         nm.createNotificationChannel(deviceChannel)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_SUMMARY, tr("Resumen de cada revisión"), NotificationManager.IMPORTANCE_LOW).apply {
+                description = tr("Un aviso silencioso cada vez que la vigilancia revisa tu red.")
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_INTERNET, tr("Caídas de Internet"), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = tr("Te avisa cuando tu Internet deja de responder y cuando vuelve.")
+            },
+        )
+    }
+
+    private fun openApp(context: Context, route: String, requestCode: Int): PendingIntent {
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_ROUTE, route)
+        }
+        return PendingIntent.getActivity(context, requestCode, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun post(context: Context, id: Int, n: android.app.Notification) {
+        try {
+            NotificationManagerCompat.from(context).notify(id, n)
+        } catch (_: SecurityException) {
+            // El usuario quitó el permiso justo ahora: no hacemos nada.
+        }
+    }
+
+    private fun hhmm(t: Long = System.currentTimeMillis()): String =
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(t))
+
+    /** Resumen silencioso de una revisión automática. */
+    fun notifyScanSummary(context: Context, online: Int, newCount: Int, networkName: String?) {
+        if (!canNotify(context)) return
+        val title = tr("Revisión de tu red · %1\$s", hhmm())
+        val text = if (newCount == 0) tr("%1\$s equipos en línea. Todo en orden.", online)
+        else tr("%1\$s equipos en línea · %2\$s nuevos.", online, newCount)
+        val n = NotificationCompat.Builder(context, CHANNEL_SUMMARY)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setSubText(networkName)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openApp(context, "red", 1))
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_SUMMARY, n)
+    }
+
+    /** Internet caído ([down] = true) o de vuelta, con cuántos minutos estuvo caído. */
+    fun notifyInternet(context: Context, down: Boolean, minutesDown: Long = 0) {
+        if (!canNotify(context)) return
+        val title = if (down) tr("Tu Internet no responde") else tr("Tu Internet volvió")
+        val text = if (down) tr("Tu WiFi funciona, pero no hay salida a Internet. Puede ser el proveedor o el router; prueba reiniciar el router.")
+        else tr("Estuvo caído unos %1\$s minutos.", minutesDown.coerceAtLeast(1))
+        val n = NotificationCompat.Builder(context, CHANNEL_INTERNET)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(openApp(context, "red", 3))
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_INTERNET, n)
+    }
+
+    /** Notificación de prueba, para comprobar que los avisos llegan. */
+    fun notifyTest(context: Context) {
+        if (!canNotify(context)) return
+        val text = tr("Así te avisaremos si se conecta un equipo que no conoces.")
+        val n = NotificationCompat.Builder(context, CHANNEL_INTRUDERS)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(tr("Las notificaciones funcionan"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openApp(context, "red", 4))
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_TEST, n)
     }
 
     /** ¿Puede la app mostrar notificaciones? (Android 13+ pide permiso). */
@@ -53,38 +144,35 @@ object Notifier {
         return granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
-    @SuppressLint("MissingPermission")
-    fun notifyNewDevices(context: Context, devices: List<Device>, networkName: String?) {
+    /**
+     * Equipos desconocidos: nuevos ([returning] = false) o que volvieron a conectarse.
+     * Cerrada muestra el equipo; abierta, uno por línea con su IP y el consejo aparte.
+     */
+    fun notifyNewDevices(context: Context, devices: List<Device>, networkName: String?, returning: Boolean = false) {
         if (devices.isEmpty() || !canNotify(context)) return
-        val title = if (devices.size == 1) tr("Se conectó un equipo desconocido")
-        else tr("Se conectaron %1\$s equipos desconocidos", devices.size)
-        val names = devices.take(4).joinToString(", ") { "${it.displayName} (${it.ip})" } +
-            if (devices.size > 4) tr(" y %1\$s más", devices.size - 4) else ""
-        val where = networkName?.let { tr(" a %1\$s", it) } ?: tr(" a tu red")
-        val text = tr("Apareció%1\$s: %2\$s. Si no es tuyo, revisa quién tiene tu clave WiFi.", where, names)
-
-        val open = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_ROUTE, "red")
+        val title = when {
+            returning && devices.size == 1 -> tr("Volvió a conectarse un equipo desconocido")
+            returning -> tr("Volvieron a conectarse %1\$s equipos desconocidos", devices.size)
+            devices.size == 1 -> tr("Se conectó un equipo desconocido")
+            else -> tr("Se conectaron %1\$s equipos desconocidos", devices.size)
         }
-        val pi = PendingIntent.getActivity(
-            context, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val short = if (devices.size == 1) "${devices[0].displayName} · ${devices[0].ip}"
+        else devices.take(3).joinToString(", ") { it.displayName }
+        val lines = devices.take(6).map { "• ${it.displayName} · ${it.ip}" } +
+            (if (devices.size > 6) listOf(tr("y %1\$s más", devices.size - 6)) else emptyList())
+        val big = lines.joinToString("\n") + "\n\n" + tr("¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.")
         val n = NotificationCompat.Builder(context, CHANNEL_INTRUDERS)
             .setSmallIcon(R.drawable.ic_stat_xyntra)
             .setContentTitle(title)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentText(short)
+            .setSubText(networkName)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(big))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(pi)
+            .setContentIntent(openApp(context, "dispositivos", if (returning) 5 else 0))
             .setAutoCancel(true)
             .build()
-        try {
-            NotificationManagerCompat.from(context).notify(ID_INTRUDERS, n)
-        } catch (_: SecurityException) {
-            // El usuario quitó el permiso justo ahora: no hacemos nada.
-        }
+        post(context, if (returning) ID_UNKNOWN_BACK else ID_INTRUDERS, n)
     }
 
     @SuppressLint("MissingPermission")

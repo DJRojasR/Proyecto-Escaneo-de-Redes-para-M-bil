@@ -1,5 +1,13 @@
 package com.xyntra.wifiscanner.ui.screens
 
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Tab
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Security
+import com.xyntra.wifiscanner.net.DiagStatus
+import com.xyntra.wifiscanner.ui.ToolsViewModel
 import com.xyntra.wifiscanner.i18n.tr
 import com.xyntra.wifiscanner.net.signalMeaning
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -96,30 +104,82 @@ import com.xyntra.wifiscanner.ui.components.relativeTime
 import com.xyntra.wifiscanner.ui.components.rememberIsPremium
 import com.xyntra.wifiscanner.ui.theme.StatusColors
 
-// ============================================================== Revisión de seguridad (RF-29)
+// ============================================================== Revisión de tu red (Premium)
+// Junta en una sola herramienta la revisión de seguridad (RF-29) y el diagnóstico de conexión.
 
 @Composable
-fun SecurityScreen(vm: SecurityViewModel, onOpenDevice: (Long) -> Unit, onBack: () -> Unit) {
-    val s by vm.state.collectAsStateWithLifecycle()
+fun NetworkCheckupScreen(
+    securityVm: SecurityViewModel,
+    toolsVm: ToolsViewModel,
+    onOpenDevice: (Long) -> Unit,
+    onBack: () -> Unit,
+) {
     val isPremium = rememberIsPremium()
+    val sec by securityVm.state.collectAsStateWithLifecycle()
+    val diag by toolsVm.diag.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    // Un solo botón revisa todo: la seguridad de los equipos y la conexión
+    val runAll: () -> Unit = {
+        if (!sec.scanning) securityVm.scanAll()
+        if (!diag.running) toolsVm.runDiagnostics()
+    }
 
-    ScreenScaffold(title = tr("Revisión de seguridad"), onBack = onBack) { padding ->
+    ScreenScaffold(title = tr("Revisión de tu red"), onBack = onBack) { padding ->
         if (!isPremium) {
             Column(Modifier.padding(padding).padding(16.dp)) {
                 LockedCard(
-                    tr("Revisión de seguridad"),
-                    tr("Revisamos uno por uno los equipos de tu red, te mostramos en vivo lo que encontramos, te damos un puntaje de 0 a 100 y los pasos para cerrar lo riesgoso."),
+                    tr("Revisión de tu red"),
+                    tr("Un solo análisis de tu red: revisamos los equipos uno por uno con un puntaje de seguridad de 0 a 100, y tu conexión paso a paso (WiFi, router, proveedor y DNS) para saber por qué va lento."),
                 )
             }
             return@ScreenScaffold
         }
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            val secProblems = if (sec.scanning) null else sec.report?.findings?.size
+            val diagProblems = if (diag.running) null else diag.items.count { it.status == DiagStatus.BAD || it.status == DiagStatus.WARN }
+                .takeIf { diag.items.isNotEmpty() }
+            TabRow(selectedTabIndex = tab) {
+                Tab(
+                    selected = tab == 0,
+                    onClick = { tab = 0 },
+                    icon = { Icon(Icons.Outlined.Security, contentDescription = null) },
+                    text = { Text(checkupTabLabel(tr("Seguridad"), sec.scanning, secProblems)) },
+                )
+                Tab(
+                    selected = tab == 1,
+                    onClick = { tab = 1 },
+                    icon = { Icon(Icons.Outlined.Speed, contentDescription = null) },
+                    text = { Text(checkupTabLabel(tr("Conexión"), diag.running, diagProblems)) },
+                )
+            }
+            when (tab) {
+                0 -> SecurityContent(securityVm, onOpenDevice, runAll, Modifier.weight(1f))
+                else -> DiagnosticsContent(toolsVm, runAll, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** "Seguridad · 2" (2 cosas que revisar), "Seguridad ✓" (todo bien) o "Seguridad…" (revisando). */
+private fun checkupTabLabel(name: String, running: Boolean, problems: Int?): String = when {
+    running -> "$name…"
+    problems == null -> name
+    problems == 0 -> "$name ✓"
+    else -> "$name · $problems"
+}
+
+/** La pestaña "Seguridad": puntaje, lo que se revisó y qué corregir. */
+@Composable
+private fun SecurityContent(vm: SecurityViewModel, onOpenDevice: (Long) -> Unit, onRunAll: () -> Unit, modifier: Modifier) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    Box(modifier) {
         if (s.noNetwork) {
-            EmptyState(Icons.Outlined.WifiOff, tr("No estás conectado a un WiFi"), tr("Conéctate a tu red para revisarla."), Modifier.padding(padding))
-            return@ScreenScaffold
+            EmptyState(Icons.Outlined.WifiOff, tr("No estás conectado a un WiFi"), tr("Conéctate a tu red para revisarla."))
+            return@Box
         }
         val r = s.report
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
+            Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -158,12 +218,12 @@ fun SecurityScreen(vm: SecurityViewModel, onOpenDevice: (Long) -> Unit, onBack: 
                         TextButton(onClick = vm::cancel) { Text(tr("Detener")) }
                     }
                 } else {
-                    Button(onClick = vm::scanAll, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onRunAll, modifier = Modifier.fillMaxWidth()) {
                         Text(if (s.checks.isEmpty()) tr("Iniciar revisión completa") else tr("Volver a revisar"))
                     }
                     if (s.checks.isEmpty()) {
                         Text(
-                            tr("Revisaremos los puertos de cada equipo conectado, buscaremos equipos desconocidos y calcularemos el puntaje. Tarda de 10 a 60 segundos."),
+                            tr("Revisaremos los puertos de cada equipo conectado, buscaremos equipos desconocidos, probaremos tu conexión y calcularemos el puntaje. Tarda de 10 a 60 segundos."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 6.dp),
@@ -831,10 +891,6 @@ fun ExportScreen(vm: ExportViewModel, onBack: () -> Unit) {
                 tr("Guarda el inventario de tu red, su revisión de seguridad y el historial en un archivo para imprimirlo, enviarlo a quien te da soporte técnico o abrirlo en Excel."),
                 style = MaterialTheme.typography.bodyMedium,
             )
-            if (!isPremium) {
-                LockedCard(tr("Reportes PDF y CSV"), tr("Exporta el inventario, los puertos, la revisión de seguridad y el historial."))
-                return@Column
-            }
             if (s.networks.isEmpty()) {
                 Text(tr("Aún no hay redes guardadas. Escanea tu red primero."))
                 return@Column

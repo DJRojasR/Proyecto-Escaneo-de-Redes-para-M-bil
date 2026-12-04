@@ -3,6 +3,13 @@ package com.xyntra.wifiscanner.ui.screens
 import android.graphics.Bitmap
 import com.xyntra.wifiscanner.ui.heat.HeatTexts
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.draw.rotate
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.ui.platform.LocalContext
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,6 +86,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -107,6 +115,8 @@ import com.xyntra.wifiscanner.ui.FloorSummary
 import com.xyntra.wifiscanner.ui.HeatMapState
 import com.xyntra.wifiscanner.ui.HeatMapViewModel
 import com.xyntra.wifiscanner.ui.ScreenScaffold
+import com.xyntra.wifiscanner.ui.components.FullscreenButton
+import com.xyntra.wifiscanner.ui.components.FullscreenMap
 import com.xyntra.wifiscanner.ui.components.LockedCard
 import com.xyntra.wifiscanner.ui.components.rememberIsPremium
 import com.xyntra.wifiscanner.ui.components.relativeTime
@@ -123,6 +133,8 @@ fun HeatMapScreen(vm: HeatMapViewModel, onOpenAr: (floorId: Long, x: Float, y: F
     val isPremium = rememberIsPremium()
     var menuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<HeatDialog?>(null) }
+    var full by remember { mutableStateOf(false) }
+    var confirmWalk by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val saveLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->
         if (uri != null) vm.saveImage(uri)
@@ -227,7 +239,7 @@ fun HeatMapScreen(vm: HeatMapViewModel, onOpenAr: (floorId: Long, x: Float, y: F
                 else -> StartButtons(
                     s,
                     onAr = { s.selectedFloorId?.let { id -> onOpenAr(id, s.cursorX ?: 0.5f, s.cursorY ?: 0.5f) } },
-                    onWalk = vm::startWalk,
+                    onWalk = { confirmWalk = true },
                     onMeasure = vm::measureHere,
                 )
             }
@@ -236,7 +248,42 @@ fun HeatMapScreen(vm: HeatMapViewModel, onOpenAr: (floorId: Long, x: Float, y: F
             // Con muchos puntos (realidad aumentada) se ven mejor solo los colores
             var showPoints by remember(s.selectedFloorId) { mutableStateOf<Boolean?>(null) }
             val pointsVisible = showPoints ?: (s.points.size <= 25)
-            HeatPlan(s, pointsVisible, onTap = vm::tap)
+            if (full) {
+                FullscreenMap(
+                    onClose = { full = false },
+                    bottom = {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Caminando: la barra de colores y un botón corto para terminar, centrado
+                            // (los pasos y la señal van arriba, sobre el mapa)
+                            if (s.walking) {
+                                Legend()
+                                Button(
+                                    onClick = vm::stopWalk,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally).height(40.dp),
+                                    contentPadding = PaddingValues(horizontal = 32.dp),
+                                ) { Text(tr("Terminar")) }
+                                return@Column
+                            }
+                            s.liveRssi?.let { rssi ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(12.dp).clip(CircleShape).background(signalColor(rssi)))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        tr("Señal aquí: %1\$s · %2\$s", signalLabel(rssi), signalDetail(rssi)),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                            if (s.measuring) LinearProgressIndicator(progress = { s.measureProgress }, modifier = Modifier.fillMaxWidth())
+                            Legend()
+                        }
+                    },
+                ) {
+                    HeatPlan(s, pointsVisible, onTap = vm::tap, fullscreen = true, onToggleFullscreen = { full = false }, onRotate = vm::rotateWalk)
+                }
+            } else {
+                HeatPlan(s, pointsVisible, onTap = vm::tap, fullscreen = false, onToggleFullscreen = { full = true }, onRotate = vm::rotateWalk)
+            }
             Legend()
             if (s.points.isNotEmpty()) {
                 FilterChip(
@@ -278,6 +325,14 @@ fun HeatMapScreen(vm: HeatMapViewModel, onOpenAr: (floorId: Long, x: Float, y: F
             if (s.floors.size > 1) FloorsComparison(s)
             FloorsTip()
         }
+    }
+
+    if (confirmWalk) {
+        WalkStartDialog(
+            hasStart = s.cursorX != null,
+            onDismiss = { confirmWalk = false },
+            onStart = { confirmWalk = false; vm.startWalk() },
+        )
     }
 
     when (dialog) {
@@ -436,7 +491,7 @@ internal fun signalDetail(dbm: Int): String = tr("%1\$s dBm", dbm)
 private fun Steps(s: HeatMapState) {
     val text = when {
         s.placingRouter -> tr("Toca en el plano el lugar donde está tu router.")
-        s.walking -> tr("Camina despacio por toda la casa: el mapa se pinta solo. Si el punto azul se desvía, toca en el plano dónde estás de verdad.")
+        s.walking -> tr("Camina despacio por toda la casa, con el teléfono firme en la mano: el mapa se pinta solo con cada paso. Si el punto azul no está donde tú estás, toca en el plano tu lugar real.")
         s.cursorX == null ->
             tr("Toca un botón y camina despacio por tu casa: el mapa se pinta solo. Si quieres, antes toca en el plano dónde estás parado; si no, empezamos en el centro.")
         else -> tr("Mira hacia la parte de arriba del plano y empieza el recorrido. También puedes medir solo este punto.")
@@ -445,7 +500,14 @@ private fun Steps(s: HeatMapState) {
 }
 
 @Composable
-private fun HeatPlan(s: HeatMapState, showPoints: Boolean, onTap: (Float, Float, Long?) -> Unit) {
+private fun HeatPlan(
+    s: HeatMapState,
+    showPoints: Boolean,
+    onTap: (Float, Float, Long?) -> Unit,
+    fullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
+    onRotate: (Float) -> Unit,
+) {
     val floor = s.selectedFloor
     val widthM = floor?.widthM ?: 12f
     val heightM = HeatGeometry.heightOf(widthM)
@@ -467,6 +529,14 @@ private fun HeatPlan(s: HeatMapState, showPoints: Boolean, onTap: (Float, Float,
     val worstLabel = tr("Más débil")
     val walker = Color(0xFF1A73E8)
     val shape = RoundedCornerShape(12.dp)
+    // Paredes del "Plano de tu casa" (Premium), dibujadas encima de los colores
+    val planColors = com.xyntra.wifiscanner.ui.heat.PlanDrawing.Colors(
+        wall = MaterialTheme.colorScheme.onSurface,
+        door = Color(0xFFB7791F),
+        window = Color(0xFF3B9EDB),
+        background = surface,
+        label = MaterialTheme.colorScheme.onSurface,
+    )
 
     // Todo lo que debe entrar en la vista (en metros), aunque se salga del recuadro de la casa
     val extra = buildList {
@@ -486,14 +556,16 @@ private fun HeatPlan(s: HeatMapState, showPoints: Boolean, onTap: (Float, Float,
     // Zoom y desplazamiento con los dedos (se reinician al cambiar de piso)
     var zoom by remember(s.selectedFloorId) { mutableFloatStateOf(1f) }
     var pan by remember(s.selectedFloorId) { mutableStateOf(Offset.Zero) }
+    var rotating by remember { mutableStateOf(false) }
+    LaunchedEffect(s.walking) { if (!s.walking) rotating = false }
 
     Box(
         Modifier
-            .fillMaxWidth()
-            .aspectRatio(HeatGeometry.PLAN_ASPECT)
-            .clip(shape)
+            .then(
+                if (fullscreen) Modifier.fillMaxSize().clipToBounds()
+                else Modifier.fillMaxWidth().aspectRatio(HeatGeometry.PLAN_ASPECT).clip(shape).border(1.dp, outline, shape),
+            )
             .background(surface)
-            .border(1.dp, outline, shape)
     ) {
     Canvas(
         Modifier
@@ -579,6 +651,13 @@ private fun HeatPlan(s: HeatMapState, showPoints: Boolean, onTap: (Float, Float,
             drawPath(path, signalColor(bin).copy(alpha = 0.85f))
         }
 
+        // Plano de la casa encima de los colores, para ver la señal de cada habitación
+        if (s.planItems.isNotEmpty()) {
+            with(com.xyntra.wifiscanner.ui.heat.PlanDrawing) {
+                drawPlan(s.planItems, view, widthM, heightM, planColors, measurer, wallAlpha = 0.85f)
+            }
+        }
+
         // Puntos medidos: con etiqueta si son pocos; si son muchos, solo un punto chico
         if (showPoints) {
             val labels = points.size <= 25
@@ -654,16 +733,78 @@ private fun HeatPlan(s: HeatMapState, showPoints: Boolean, onTap: (Float, Float,
         drawText(st, topLeft = Offset(sx0, sy0 - st.size.height - 2.dp.toPx()))
     }
 
+    // Modo girar (se activa tocando la brújula): arrastrar el dedo en círculo sobre el mapa gira el recorrido
+    if (rotating) {
+        val rotate by rememberUpdatedState(onRotate)
+        Box(
+            Modifier
+                .matchParentSize()
+                .pointerInput(Unit) {
+                    var pending = 0f
+                    detectDragGestures(onDragStart = { pending = 0f }) { change, _ ->
+                        change.consume()
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        val before = change.previousPosition - c
+                        val after = change.position - c
+                        if (before.getDistance() < 20f || after.getDistance() < 20f) return@detectDragGestures
+                        var d = Math.toDegrees(
+                            (kotlin.math.atan2(after.y, after.x) - kotlin.math.atan2(before.y, before.x)).toDouble(),
+                        ).toFloat()
+                        if (d > 180f) d -= 360f
+                        if (d < -180f) d += 360f
+                        pending += d
+                        // De a 2° para no guardar en cada movimiento mínimo
+                        if (kotlin.math.abs(pending) >= 2f) { rotate(pending); pending = 0f }
+                    }
+                },
+        )
+        Text(
+            tr("Arrastra el dedo en círculo para girar el recorrido. Toca la brújula para terminar."),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(10.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+
+    // Caminando en pantalla completa: los pasos y la señal arriba a la izquierda
+    if (fullscreen && s.walking) {
+        Row(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(tr("%1\$s pasos", s.steps), style = MaterialTheme.typography.labelLarge)
+            s.liveRssi?.let { rssi ->
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.size(10.dp).clip(CircleShape).background(signalColor(rssi)))
+                Spacer(Modifier.width(6.dp))
+                Text(signalDetail(rssi), style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+
     // Botones para acercar, alejar y volver a ver todo
     Column(
         Modifier.align(Alignment.TopEnd).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        FullscreenButton(fullscreen, onToggleFullscreen)
         MapButton(Icons.Outlined.Add, tr("Acercar")) { zoom = (zoom * 1.5f).coerceAtMost(8f) }
         MapButton(Icons.Outlined.Remove, tr("Alejar")) {
             zoom = (zoom / 1.5f).coerceAtLeast(1f)
             if (zoom <= 1.01f) pan = Offset.Zero else pan /= 1.5f
         }
+        // Brújula: durante el recorrido, arrastrarla hacia un lado gira todo el camino
+        if (s.walking) WalkCompass(s.walkRotationDeg, active = rotating) { rotating = !rotating }
         if (zoom > 1.01f || pan != Offset.Zero) {
             MapButton(Icons.Outlined.CenterFocusStrong, tr("Ver todo el mapa")) {
                 zoom = 1f
@@ -886,9 +1027,35 @@ private fun WalkingCard(s: HeatMapState, onStop: () -> Unit) {
                 tr("%1\$s pasos · %2\$s puntos en este piso", s.steps, s.points.size),
                 style = MaterialTheme.typography.bodyMedium,
             )
+            Text(
+                s.walkInfo ?: tr("Si el punto azul se aleja de donde estás, toca en el plano tu lugar real (por ejemplo, junto al router o en una puerta). Si todo el camino sale girado, toca la brújula y gíralo."),
+                style = MaterialTheme.typography.bodySmall,
+            )
             Button(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text(tr("Terminar recorrido")) }
         }
     }
+}
+
+/** Antes de caminar: dónde empiezas y hacia dónde mirar, para que el recorrido calce con tu plano. */
+@Composable
+private fun WalkStartDialog(hasStart: Boolean, onDismiss: () -> Unit, onStart: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.AutoMirrored.Outlined.DirectionsWalk, contentDescription = null) },
+        title = { Text(tr("Antes de empezar")) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (hasStart) tr("1. Empiezas en el punto que marcaste en el plano. Párate ahí.")
+                    else tr("1. Todavía no marcaste dónde estás: empezarás en el centro del plano. Si quieres, cancela y toca en el plano el lugar donde estás parado."),
+                )
+                Text(tr("2. Mira hacia la parte de arriba del plano, con el teléfono en la mano, y toca Empezar. Esa dirección será \"arriba\" en el mapa."))
+                Text(tr("3. Camina despacio, a paso normal y con el teléfono firme frente a ti. Cada vez que llegues a un lugar fácil de ubicar en el plano (el router, una puerta, una esquina), tócalo en el plano: el punto azul vuelve a tu lugar real y el camino se acomoda."))
+            }
+        },
+        confirmButton = { TextButton(onClick = onStart) { Text(tr("Empezar")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancelar")) } },
+    )
 }
 
 @Composable
@@ -931,5 +1098,28 @@ private fun RoamingWarning() {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    }
+}
+
+/**
+ * Brújula: un toque activa el modo girar (se pone azul) y otro lo apaga (vuelve a gris).
+ * La aguja muestra cuánto giraste el recorrido.
+ */
+@Composable
+private fun WalkCompass(rotationDeg: Float, active: Boolean, onToggle: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    FilledTonalIconButton(
+        onClick = onToggle,
+        modifier = Modifier.size(38.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = if (active) cs.primary else cs.secondaryContainer,
+            contentColor = if (active) cs.onPrimary else cs.onSecondaryContainer,
+        ),
+    ) {
+        Icon(
+            Icons.Outlined.Explore,
+            contentDescription = tr("Girar recorrido"),
+            modifier = Modifier.size(22.dp).rotate(rotationDeg),
+        )
     }
 }

@@ -1,6 +1,7 @@
 package com.xyntra.wifiscanner.ui.screens
 
 import com.xyntra.wifiscanner.i18n.tr
+import androidx.compose.material.icons.outlined.SettingsInputAntenna
 import androidx.compose.material.icons.outlined.QrCode2
 import com.xyntra.wifiscanner.net.WifiSecurityCheck
 import androidx.compose.material.icons.outlined.GppMaybe
@@ -54,6 +55,8 @@ import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.outlined.WorkspacePremium
+import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.Architecture
 import com.xyntra.wifiscanner.ui.components.PremiumGold
 import com.xyntra.wifiscanner.ui.components.PremiumTag
 import com.xyntra.wifiscanner.ui.components.rememberIsPremium
@@ -99,7 +102,6 @@ import com.xyntra.wifiscanner.ui.theme.StatusColors
 /** Acciones de la pantalla Herramientas. */
 class ToolsActions(
     val onManual: () -> Unit,
-    val onDiagnostics: () -> Unit,
     val onLearn: () -> Unit,
     val onSettings: () -> Unit,
     val onPremium: () -> Unit,
@@ -113,6 +115,9 @@ class ToolsActions(
     val onWifiSecurity: () -> Unit,
     val onWifiQr: () -> Unit,
     val onIpManager: () -> Unit = {},
+    val onNetworkMap: () -> Unit = {},
+    val onPlan: () -> Unit = {},
+    val onChannels: () -> Unit = {},
 )
 
 @Composable
@@ -134,7 +139,7 @@ fun ToolsScreen(a: ToolsActions) {
                         Column {
                             Text(tr("XYNTRA Premium"), style = MaterialTheme.typography.titleMedium)
                             Text(
-                                tr("Sin anuncios, alerta de intrusos, revisión de seguridad y más. Suscripción mensual o pago único."),
+                                tr("Sin anuncios, mapa de red en vivo, foto en el plano de tu casa, aviso de caídas de Internet y más."),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -144,8 +149,7 @@ fun ToolsScreen(a: ToolsActions) {
             // "Analizar una IP" y "Seguridad de tu WiFi" ahora están en Inicio
             ToolSection(
                 title = tr("Herramientas gratis"),
-                subtitle = if (isPremium) tr("Con Premium se abren sin anuncios.")
-                else tr("Se abren después de un anuncio corto y luego quedan libres %1\$s minutos. Compartir tu WiFi no tiene anuncio.", com.xyntra.wifiscanner.ads.AdPolicy.TOOL_UNLOCK_MINUTES),
+                subtitle = if (isPremium) tr("Con Premium se abren sin anuncios.") else null,
                 icon = Icons.Outlined.LockOpen,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -155,42 +159,47 @@ fun ToolsScreen(a: ToolsActions) {
                 a.onSpeed,
             )
             ToolCard(
-                Icons.Outlined.Speed, tr("Diagnóstico de conexión"),
-                tr("¿Internet va lento? Descubre si el problema es la señal WiFi, el router, tu proveedor o el DNS."),
-                a.onDiagnostics,
+                Icons.Outlined.Security, tr("Revisión de tu red"),
+                tr("Un solo análisis: puntaje de seguridad, equipos riesgosos y por qué tu Internet va lento (WiFi, router, proveedor o DNS)."),
+                a.onSecurity,
+            )
+            ToolCard(
+                Icons.Outlined.SettingsInputAntenna, tr("Analizador de canales WiFi"),
+                tr("Mira las redes de tus vecinos, en qué canal está cada una y cuál le conviene a tu router."),
+                a.onChannels,
             )
             ToolCard(
                 Icons.Outlined.QrCode2, tr("Compartir tu WiFi"),
                 tr("Crea un código QR para que tus visitas se conecten con la cámara, sin escribir la contraseña."),
                 a.onWifiQr,
             )
-            ToolCard(
-                Icons.Outlined.Lan, tr("IP Manager"),
-                tr("Todas las direcciones de tu red y cuáles están ocupadas."),
-                a.onIpManager,
-            )
+            // "IP Manager" se quitó: lo mismo ya está en la pestaña Dispositivos
             ToolCard(
                 Icons.Outlined.Wifi, tr("Mis redes"),
                 tr("Casa, trabajo… cada red con su propio inventario y nombre."),
                 a.onNetworks,
             )
+            ToolCard(
+                Icons.Outlined.Description, tr("Exportar reporte"),
+                tr("Inventario, seguridad e historial en PDF o CSV."),
+                a.onExport,
+            )
 
             ToolSection(
                 title = tr("Herramientas Premium"),
-                subtitle = if (isPremium) tr("Incluidas en tu Premium. ¡Gracias por apoyar la app!")
-                else tr("Desbloquéalas todas con Premium."),
+                subtitle = if (isPremium) tr("Incluidas en tu Premium. ¡Gracias por apoyar la app!") else null,
                 icon = Icons.Outlined.WorkspacePremium,
                 color = PremiumGold,
             )
             ToolCard(
-                Icons.Outlined.NotificationsActive, tr("Vigilancia de la red"),
-                tr("Escaneos automáticos, escaneo diario y aviso cuando se conecta alguien desconocido."),
-                a.onMonitor, premium = !isPremium,
+                Icons.Outlined.AccountTree, tr("Mapa de red"),
+                tr("Un diagrama de tu red: el router al centro y cada equipo conectado, en línea o no."),
+                a.onNetworkMap, premium = !isPremium,
             )
             ToolCard(
-                Icons.Outlined.Security, tr("Revisión de seguridad"),
-                tr("Un puntaje de tu red y los pasos para cerrar lo riesgoso."),
-                a.onSecurity, premium = !isPremium,
+                Icons.Outlined.Architecture, tr("Plano de tu casa"),
+                tr("Dibuja paredes y ambientes, coloca el router y tus equipos, y mira la señal sobre tu plano."),
+                a.onPlan, premium = !isPremium,
             )
             ToolCard(
                 Icons.AutoMirrored.Outlined.ShowChart, tr("Monitor de latencia"),
@@ -201,11 +210,6 @@ fun ToolsScreen(a: ToolsActions) {
                 Icons.Outlined.Map, tr("Mapa de calor WiFi"),
                 tr("Camina por tu casa midiendo la señal y descubre en colores las zonas muertas, piso por piso."),
                 a.onHeatMap, premium = !isPremium,
-            )
-            ToolCard(
-                Icons.Outlined.Description, tr("Exportar reporte"),
-                tr("Inventario, seguridad e historial en PDF o CSV."),
-                a.onExport, premium = !isPremium,
             )
 
             ToolSection(
@@ -433,47 +437,49 @@ private fun InspectionView(r: InspectionResult) {
     )
 }
 
-// ============================================================== Diagnóstico
+// ============================================================== Diagnóstico (pestaña "Conexión")
 
+/**
+ * Diagnóstico de la conexión (señal, router, Internet y DNS). Ya no es una herramienta aparte:
+ * es la pestaña "Conexión" de la Revisión de tu red (Premium). [onRun] lanza la revisión completa.
+ */
 @Composable
-fun DiagnosticsScreen(vm: ToolsViewModel, onBack: () -> Unit) {
+fun DiagnosticsContent(vm: ToolsViewModel, onRun: () -> Unit, modifier: Modifier = Modifier) {
     val s by vm.diag.collectAsStateWithLifecycle()
-    ScreenScaffold(title = tr("Diagnóstico"), onBack = onBack) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-        ) {
-            Text(
-                tr("Revisamos tu conexión paso a paso: la señal WiFi, el router, la salida a Internet y el DNS. Así sabrás dónde está el problema."),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Spacer(Modifier.height(12.dp))
-            if (s.running) {
-                RadarStatus(s.step ?: tr("Probando tu conexión…"), size = 36.dp)
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
-            } else {
-                Button(onClick = vm::runDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (s.items.isEmpty()) tr("Iniciar diagnóstico") else tr("Repetir diagnóstico"))
-                }
+    Column(
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    ) {
+        Text(
+            tr("Revisamos tu conexión paso a paso: la señal WiFi, el router, la salida a Internet y el DNS. Así sabrás dónde está el problema."),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Spacer(Modifier.height(12.dp))
+        if (s.running) {
+            RadarStatus(s.step ?: tr("Probando tu conexión…"), size = 36.dp)
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
+        } else {
+            Button(onClick = onRun, modifier = Modifier.fillMaxWidth()) {
+                Text(if (s.items.isEmpty()) tr("Iniciar revisión completa") else tr("Volver a revisar"))
             }
-            s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
+        }
+        s.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp)) }
 
-            if (s.items.isNotEmpty()) {
-                val problems = s.items.filter { it.status == DiagStatus.BAD || it.status == DiagStatus.WARN }
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                ) {
-                    Text(
-                        if (problems.isEmpty()) tr("Todo se ve bien. Tu conexión funciona correctamente.")
-                        else tr("Revisa: ") + problems.joinToString(", ") { it.title.substringBefore(" (") } +
-                            tr(". Abajo te explicamos qué significa y qué puedes hacer."),
-                        style = MaterialTheme.typography.titleSmall,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-                s.items.forEach { item -> DiagItemCard(item) }
+        if (s.items.isNotEmpty()) {
+            val problems = s.items.filter { it.status == DiagStatus.BAD || it.status == DiagStatus.WARN }
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+            ) {
+                Text(
+                    if (problems.isEmpty()) tr("Todo se ve bien. Tu conexión funciona correctamente.")
+                    else tr("Revisa: ") + problems.joinToString(", ") { it.title.substringBefore(" (") } +
+                        tr(". Abajo te explicamos qué significa y qué puedes hacer."),
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(16.dp),
+                )
             }
+            s.items.forEach { item -> DiagItemCard(item) }
         }
     }
 }

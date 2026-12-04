@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    // Seguridad: revisa si alguna librería tiene vulnerabilidades conocidas (CVE).
+    // Se usa con: .\gradlew :app:dependencyCheckAnalyze  (no afecta la compilación normal)
+    id("org.owasp.dependencycheck")
 }
 
 // Datos de firma para Google Play (ver keystore.properties.example). Nunca se suben a git.
@@ -18,10 +21,22 @@ val hasReleaseKey = keystoreProps.getProperty("storeFile") != null
 val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testInterstitialId = "ca-app-pub-3940256099942544/1033173712"
 val testBannerId = "ca-app-pub-3940256099942544/9214589741"
+val testRewardedId = "ca-app-pub-3940256099942544/5224354917"
 val realAdmobAppId = providers.gradleProperty("ADMOB_APP_ID").getOrElse(testAdmobAppId)
 val realInterstitialId = providers.gradleProperty("ADMOB_INTERSTITIAL_ID").getOrElse(testInterstitialId)
 val realBannerId = providers.gradleProperty("ADMOB_BANNER_ID").getOrElse(testBannerId)
+// Video con recompensa (herramientas Premium). Si falta en gradle.properties, en la versión de Play
+// no se usa video: se muestra el anuncio de pantalla completa de siempre.
+val realRewardedId = providers.gradleProperty("ADMOB_REWARDED_ID").getOrElse("")
 val privacyUrl = providers.gradleProperty("PRIVACY_POLICY_URL").getOrElse("https://example.com/privacidad")
+// Huella (PBKDF2) del código de revisión para Google Play. Vacío = la opción "¿Tienes un código?" no aparece.
+// Se lee de secrets.properties (no se sube a GitHub).
+val secretsProps = Properties().apply {
+    val f = rootProject.file("secrets.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val reviewCodeHash = secretsProps.getProperty("REVIEW_CODE_HASH")
+    ?: providers.gradleProperty("REVIEW_CODE_HASH").getOrElse("")
 
 android {
     namespace = "com.xyntra.wifiscanner"
@@ -33,13 +48,15 @@ android {
         applicationId = "com.xyntra.wifiscanner"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 5
+        versionName = "1.3.1"
 
         manifestPlaceholders["admobAppId"] = testAdmobAppId
         buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$testInterstitialId\"")
         buildConfigField("String", "BANNER_AD_UNIT", "\"$testBannerId\"")
+        buildConfigField("String", "REWARDED_AD_UNIT", "\"$testRewardedId\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyUrl\"")
+        buildConfigField("String", "REVIEW_CODE_HASH", "\"$reviewCodeHash\"")
     }
 
     signingConfigs {
@@ -68,6 +85,7 @@ android {
             manifestPlaceholders["admobAppId"] = realAdmobAppId
             buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$realInterstitialId\"")
             buildConfigField("String", "BANNER_AD_UNIT", "\"$realBannerId\"")
+            buildConfigField("String", "REWARDED_AD_UNIT", "\"$realRewardedId\"")
             if (hasReleaseKey) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -120,7 +138,42 @@ dependencies {
     implementation(libs.arcore)
     // Generar el QR para compartir el WiFi (solo la parte "core", sin cámara)
     implementation(libs.zxing.core)
+    // Versión nueva de Fragment: reemplaza la 1.1.0 vieja que traen otras librerías (aviso de Play Console)
+    implementation("androidx.fragment:fragment-ktx:1.8.9")
+
+    // Seguridad (OWASP Dependency-Check):
+    // - Guava 31.1 (la trae Play Services) tiene CVE-2023-2976 y CVE-2020-8908; se fuerza una versión corregida.
+    // - kotlin-stdlib-jdk7/jdk8 1.9.10 (viejas, las traen otras librerías): el BOM las alinea con Kotlin 2.2.10.
+    implementation(platform("org.jetbrains.kotlin:kotlin-bom:2.2.10"))
+    constraints {
+        implementation("com.google.guava:guava:33.4.8-android") {
+            because("CVE-2023-2976: Guava 31.1 crea archivos temporales que otras apps podrían leer")
+        }
+    }
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+}
+
+// ============================================================
+//  OWASP Dependency-Check (herramienta 3 de seguridad)
+//  Ejecutar:  .\gradlew :app:dependencyCheckAnalyze
+//  Reporte:   app\build\reports\dependency-check\dependency-check-report.html
+// ============================================================
+dependencyCheck {
+    // Llave gratuita de la base de vulnerabilidades (NVD). Va en secrets.properties.
+    nvd.apiKey = secretsProps.getProperty("NVD_API_KEY")?.trim() ?: ""
+    // Solo las librerías que van DENTRO de la app de Google Play
+    scanConfigurations = listOf("releaseRuntimeClasspath")
+    // La NVD a veces está saturada (error 503): esperar más entre pedidos ayuda.
+    nvd.delay = 6000
+    formats = listOf("HTML", "JSON")
+    // Analizadores que no aplican a una app Android (.NET, Node, etc.)
+    analyzers.assemblyEnabled = false
+    analyzers.nodeEnabled = false
+    analyzers.nodeAuditEnabled = false
+    analyzers.retirejs.enabled = false
+    analyzers.ossIndex.enabled = false
+    // Falsos positivos ya revisados (cada uno explica por qué)
+    suppressionFile = rootProject.file("config/dependency-check-suppressions.xml").path
 }

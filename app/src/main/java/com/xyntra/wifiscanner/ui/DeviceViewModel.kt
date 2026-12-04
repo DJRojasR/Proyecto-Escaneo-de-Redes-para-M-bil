@@ -110,6 +110,8 @@ class DeviceViewModel(application: Application, savedState: SavedStateHandle) : 
     fun setTrusted(trusted: Boolean) = mutate { repo.setTrusted(deviceId, trusted) }
     fun setGroup(group: String?) = mutate { repo.updateGroup(deviceId, group) }
     fun setIcon(key: String?) = mutate { repo.updateIcon(deviceId, key) }
+    fun setVendor(vendor: String?) = mutate { repo.updateUserVendor(deviceId, vendor) }
+    fun setMac(mac: String?) = mutate { repo.updateUserMac(deviceId, mac) }
 
     fun delete() {
         viewModelScope.launch {

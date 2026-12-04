@@ -273,8 +273,9 @@ fun SettingsScreen(
                     Text(
                         when (p.source) {
                             PremiumSource.LIFETIME -> tr("Pago único: Premium para siempre.")
-                            PremiumSource.SUBSCRIPTION -> tr("Suscripción mensual activa. Toca para administrarla.")
-                            null -> tr("Sin anuncios, vigilancia, alerta de intrusos y más.")
+                            PremiumSource.SUBSCRIPTION -> tr("Suscripción Premium activa. Toca para administrarla.")
+                            PremiumSource.REVIEW -> tr("Acceso de revisión temporal.")
+                            null -> tr("Sin anuncios, mapa de red, plano de tu casa y más.")
                         },
                     )
                 },
@@ -320,8 +321,11 @@ fun SettingsScreen(
                 }
             }
             Row(
-                Modifier.padding(start = 56.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Modifier
+                    .padding(start = 56.dp, top = 8.dp, bottom = 4.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(end = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ThemeColor.entries.forEach { c ->
@@ -339,6 +343,12 @@ fun SettingsScreen(
                     )
                 }
             }
+            Text(
+                appearance.color.label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 56.dp, bottom = 8.dp),
+            )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             // ---------------------------------------------------------------- Ayuda
@@ -351,8 +361,10 @@ fun SettingsScreen(
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
-            // ---------------------------------------------------------------- Privacidad y anuncios
-            SectionTitle(tr("Privacidad y anuncios"), Modifier.padding(horizontal = 16.dp))
+            // ---------------------------------------------------------------- Privacidad
+            // Google Play exige el enlace a la política de privacidad dentro de la app, y las
+            // opciones de anuncios (solo aparecen en Europa/Reino Unido, donde la ley las pide).
+            SectionTitle(tr("Privacidad"), Modifier.padding(horizontal = 16.dp))
             ListItem(
                 headlineContent = { Text(tr("Tus datos se quedan en tu teléfono")) },
                 supportingContent = {
@@ -367,16 +379,6 @@ fun SettingsScreen(
                 headlineContent = { Text(tr("Política de privacidad")) },
                 supportingContent = { Text(tr("Abre la política completa en el navegador.")) },
                 leadingContent = { Icon(Icons.Outlined.Policy, contentDescription = null) },
-            )
-            ListItem(
-                headlineContent = { Text(if (p.isPremium) tr("Sin anuncios") else tr("Sin anuncios que interrumpan")) },
-                supportingContent = {
-                    Text(
-                        if (p.isPremium) tr("Con Premium no verás ningún anuncio.")
-                        else tr("Al escanear: tu primer día y tus primeros %1\$s escaneos no tienen anuncios; después, como máximo uno cada %2\$s escaneos y %3\$s al día, y el escaneo sigue trabajando detrás. Herramientas gratis: un anuncio corto al abrirlas y luego quedan libres %4\$s minutos.", AdPolicy.GRACE_SCANS, AdPolicy.SCANS_PER_AD, AdPolicy.MAX_INTERSTITIALS_PER_DAY, AdPolicy.TOOL_UNLOCK_MINUTES),
-                    )
-                },
-                leadingContent = { Icon(Icons.Outlined.Campaign, contentDescription = null) },
             )
             if (ads.privacyOptionsRequired && activity != null) {
                 ListItem(

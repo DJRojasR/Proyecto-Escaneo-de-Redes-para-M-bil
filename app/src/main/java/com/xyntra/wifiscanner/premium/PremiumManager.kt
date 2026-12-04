@@ -23,8 +23,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** De dónde viene el Premium del usuario. */
-enum class PremiumSource { SUBSCRIPTION, LIFETIME }
+/**
+ * De dónde viene el Premium del usuario. [REVIEW] es el acceso temporal que se activa con
+ * el código de revisión que solo conocen los revisores de Google Play (ver [PremiumManager.redeemReviewCode]).
+ */
+enum class PremiumSource { SUBSCRIPTION, LIFETIME, REVIEW }
 
 /** Un plan que se muestra en la pantalla Premium, con el precio que da Google Play. */
 data class PlanInfo(
@@ -32,6 +35,8 @@ data class PlanInfo(
     val price: String,
     /** "Prueba gratis de 7 días" u otro detalle; null si no aplica. */
     val trial: String?,
+    /** Solo el anual: "Ahorras 58 %" frente a pagar 12 meses. */
+    val saving: String? = null,
 )
 
 data class PremiumState(
@@ -40,19 +45,24 @@ data class PremiumState(
     /** true cuando ya hablamos con Google Play y tenemos los precios. */
     val storeReady: Boolean = false,
     val monthly: PlanInfo? = null,
-    val lifetime: PlanInfo? = null,
+    val yearly: PlanInfo? = null,
     val pendingPayment: Boolean = false,
     val message: String? = null,
+    /** Hasta cuándo dura el acceso de revisión (0 si no hay). */
+    val reviewUntil: Long = 0L,
 )
 
 /**
  * Compras de XYNTRA Premium con Google Play Billing (RF-20, RF-21).
  *
- * Productos que debes crear en Play Console con estos mismos IDs:
- *  - Suscripción [SUB_MONTHLY] con el plan base [BASE_PLAN_MONTHLY] (US$ 2 al mes; Google Play
- *    lo convierte a la moneda de cada país). Sin prueba gratis: Premium solo se
- *    desbloquea pagando (si algún día se crea una oferta de prueba, la app la muestra sola).
- *  - Producto de compra única [LIFETIME] ("Pro de por vida", US$ 10).
+ * Producto que debes crear en Play Console con estos mismos IDs:
+ *  - Suscripción [SUB_ID] con dos planes base:
+ *     · [BASE_PLAN_MONTHLY]: US$ 2 al mes, renovación automática.
+ *     · [BASE_PLAN_YEARLY]: US$ 10 al año, renovación automática.
+ *    Google Play los convierte a la moneda de cada país. Sin prueba gratis (si algún día se
+ *    crea una oferta de prueba, la app la muestra sola).
+ *  - Ya no hay pago "de por vida". [LIFETIME] y [SUB_MONTHLY_OLD] solo se reconocen por si
+ *    alguien los hubiera comprado en una prueba anterior.
  *
  * El estado Premium se guarda en el teléfono para que funcione sin Internet y se
  * vuelve a comprobar con Google Play cada vez que se abre la app, así el usuario
@@ -90,8 +100,8 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
 
     val isPremium: Boolean get() = _state.value.isPremium
 
-    private var monthlyDetails: ProductDetails? = null
-    private var lifetimeDetails: ProductDetails? = null
+    /** La suscripción Premium, con sus dos planes base (mensual y anual). */
+    private var subDetails: ProductDetails? = null
 
     private val client: BillingClient = BillingClient.newBuilder(app)
         .setListener(this)
@@ -163,45 +173,41 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
         val subs = QueryProductDetailsParams.newBuilder().setProductList(
             listOf(
                 QueryProductDetailsParams.Product.newBuilder()
-                    .setProductId(SUB_MONTHLY).setProductType(ProductType.SUBS).build()
+                    .setProductId(SUB_ID).setProductType(ProductType.SUBS).build()
             )
         ).build()
         client.queryProductDetailsAsync(subs) { result, details ->
             if (result.responseCode == BillingResponseCode.OK) {
-                monthlyDetails = details.productDetailsList.firstOrNull { it.productId == SUB_MONTHLY }
-                publishPlans()
-            }
-        }
-        val inapp = QueryProductDetailsParams.newBuilder().setProductList(
-            listOf(
-                QueryProductDetailsParams.Product.newBuilder()
-                    .setProductId(LIFETIME).setProductType(ProductType.INAPP).build()
-            )
-        ).build()
-        client.queryProductDetailsAsync(inapp) { result, details ->
-            if (result.responseCode == BillingResponseCode.OK) {
-                lifetimeDetails = details.productDetailsList.firstOrNull { it.productId == LIFETIME }
+                subDetails = details.productDetailsList.firstOrNull { it.productId == SUB_ID }
                 publishPlans()
             }
         }
     }
 
     private fun publishPlans() {
-        val monthly = monthlyDetails?.let { pd ->
-            val offer = pickSubscriptionOffer(pd)
-            val phases = offer?.pricingPhases?.pricingPhaseList.orEmpty()
-            val recurring = phases.lastOrNull()
+        val pd = subDetails
+        fun plan(basePlan: String, priceText: String): Pair<PlanInfo, Long>? {
+            val details = pd ?: return null
+            val offer = pickSubscriptionOffer(details, basePlan) ?: return null
+            val phases = offer.pricingPhases.pricingPhaseList
+            val recurring = phases.lastOrNull() ?: return null
             val trialPhase = phases.firstOrNull { it.priceAmountMicros == 0L }
-            PlanInfo(
-                productId = pd.productId,
-                price = recurring?.formattedPrice?.let { tr("%1\$s al mes", it) } ?: "",
+            return PlanInfo(
+                productId = details.productId,
+                price = tr(priceText, recurring.formattedPrice),
                 trial = trialPhase?.let { tr("Prueba gratis de %1\$s", periodText(it.billingPeriod)) },
-            )
+            ) to recurring.priceAmountMicros
         }
-        val lifetime = lifetimeDetails?.let { pd ->
-            PlanInfo(pd.productId, pd.oneTimePurchaseOfferDetails?.formattedPrice ?: "", null)
+        val monthly = plan(BASE_PLAN_MONTHLY, "%1\$s al mes")
+        val yearly = plan(BASE_PLAN_YEARLY, "%1\$s al año")
+        // Cuánto ahorra el anual frente a pagar 12 meses
+        val saving = if (monthly != null && yearly != null && monthly.second > 0) {
+            val pct = (100 - yearly.second * 100 / (monthly.second * 12)).toInt()
+            if (pct > 0) tr("Ahorras %1\$s", "$pct %") else null
+        } else null
+        _state.update {
+            it.copy(storeReady = true, monthly = monthly?.first, yearly = yearly?.first?.copy(saving = saving))
         }
-        _state.update { it.copy(storeReady = true, monthly = monthly, lifetime = lifetime) }
     }
 
     private fun queryPurchases() {
@@ -229,21 +235,20 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
 
     // ------------------------------------------------------------------ compra
 
-    /** Abre la hoja de pago de Google Play. [lifetime] = pago único; si no, suscripción mensual. */
-    fun buy(activity: Activity, lifetime: Boolean) {
-        val pd = if (lifetime) lifetimeDetails else monthlyDetails
-        if (pd == null) {
+    /** Abre la hoja de pago de Google Play. [yearly] = plan anual; si no, el mensual. */
+    fun buy(activity: Activity, yearly: Boolean) {
+        val pd = subDetails
+        val offer = pd?.let { pickSubscriptionOffer(it, if (yearly) BASE_PLAN_YEARLY else BASE_PLAN_MONTHLY) }
+        if (pd == null || offer == null) {
             _state.update {
                 it.copy(message = tr("Aún no podemos conectar con Google Play. Revisa tu Internet e inténtalo de nuevo."))
             }
             refresh()
             return
         }
-        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder().setProductDetails(pd)
-        if (!lifetime) {
-            val offer = pickSubscriptionOffer(pd) ?: return
-            productParams.setOfferToken(offer.offerToken)
-        }
+        val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+            .setProductDetails(pd)
+            .setOfferToken(offer.offerToken)
         val flow = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productParams.build()))
             .build()
@@ -266,7 +271,7 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
         var source: PremiumSource? = null
         var pending = false
         for (p in purchases) {
-            val ours = p.products.any { it == SUB_MONTHLY || it == LIFETIME }
+            val ours = p.products.any { it == SUB_ID || it == SUB_MONTHLY_OLD || it == LIFETIME }
             if (!ours) continue
             when (p.purchaseState) {
                 Purchase.PurchaseState.PURCHASED -> {
@@ -294,10 +299,13 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
                 else -> tr("No encontramos compras de Premium en esta cuenta de Google. Si pagaste con otra cuenta, cámbiala en Google Play y vuelve a intentarlo.")
             }
         } else null
+        // Sin compra, el acceso de revisión (si sigue vigente) mantiene Premium
+        val effective = source ?: reviewSource()
         _state.update {
             it.copy(
-                isPremium = source != null,
-                source = source,
+                isPremium = effective != null,
+                source = effective,
+                reviewUntil = reviewUntil(),
                 pendingPayment = pending,
                 message = when {
                     // La animación de "Pago confirmado" ya lo dice: no hace falta otra ventana
@@ -323,29 +331,114 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
 
     /** Enlace a la página de Google Play donde el usuario cancela o cambia su suscripción. */
     fun manageSubscriptionUrl(): String =
-        "https://play.google.com/store/account/subscriptions?sku=$SUB_MONTHLY&package=${app.packageName}"
+        "https://play.google.com/store/account/subscriptions?sku=$SUB_ID&package=${app.packageName}"
 
     private fun initialState(): PremiumState {
-        val bought = savedSource()
+        val bought = savedSource() ?: reviewSource()
         // Limpia el antiguo interruptor de "Premium de prueba" si quedó guardado
         if (prefs.contains(KEY_OLD_TEST)) prefs.edit().remove(KEY_OLD_TEST).apply()
         return PremiumState(
             isPremium = bought != null,
             source = bought,
+            reviewUntil = reviewUntil(),
         )
     }
 
     private fun savedSource(): PremiumSource? =
-        prefs.getString(KEY_SOURCE, null)?.let { n -> PremiumSource.entries.firstOrNull { it.name == n } }
+        prefs.getString(KEY_SOURCE, null)
+            ?.let { n -> PremiumSource.entries.firstOrNull { it.name == n } }
+            ?.takeIf { it != PremiumSource.REVIEW }
+
+    // ------------------------------------------------------------------ código de revisión
+
+    /** ¿Esta versión trae un código de revisión configurado? Si no, la opción no se muestra. */
+    val reviewCodeAvailable: Boolean get() = BuildConfig.REVIEW_CODE_HASH.isNotBlank()
+
+    private fun reviewUntil(now: Long = System.currentTimeMillis()): Long =
+        prefs.getLong(KEY_REVIEW_UNTIL, 0L).takeIf { it > now } ?: 0L
+
+    private fun reviewSource(): PremiumSource? = if (reviewUntil() > 0L) PremiumSource.REVIEW else null
+
+    /**
+     * Código para que los revisores de Google Play puedan ver las funciones Premium sin pagar
+     * (Play Console › Detalles de acceso). En la app solo está su huella SHA-256 (desde
+     * gradle.properties), nunca el código. Da Premium por [REVIEW_DAYS] días en ese teléfono y
+     * conviene cambiarlo en cada versión que se sube. Para los usuarios no cambia nada.
+     */
+    fun redeemReviewCode(input: String): Boolean {
+        val expected = BuildConfig.REVIEW_CODE_HASH.lowercase()
+        val code = input.trim().uppercase().replace(" ", "")
+        if (expected.isBlank() || code.isEmpty()) return false
+
+        // Límite de intentos: tras REVIEW_FREE_ATTEMPTS errores, una espera que se duplica
+        // con cada error nuevo (1 min, 2, 4… hasta 1 h). Se guarda aunque cierren la app.
+        val now = System.currentTimeMillis()
+        val lockedUntil = prefs.getLong(KEY_REVIEW_LOCK_UNTIL, 0L)
+        if (now < lockedUntil) {
+            _state.update { it.copy(message = tr("Demasiados intentos. Vuelve a intentarlo en %1\$s.", waitText(lockedUntil - now))) }
+            return false
+        }
+
+        if (!java.security.MessageDigest.isEqual(reviewHash(code).toByteArray(), expected.toByteArray())) {
+            val fails = prefs.getInt(KEY_REVIEW_FAILS, 0) + 1
+            val edit = prefs.edit().putInt(KEY_REVIEW_FAILS, fails)
+            if (fails >= REVIEW_FREE_ATTEMPTS) {
+                val step = (fails - REVIEW_FREE_ATTEMPTS).coerceAtMost(6)
+                val wait = (60_000L shl step).coerceAtMost(60 * 60_000L)
+                edit.putLong(KEY_REVIEW_LOCK_UNTIL, now + wait)
+            }
+            edit.apply()
+            _state.update { it.copy(message = tr("Ese código no es válido.")) }
+            return false
+        }
+
+        val until = now + REVIEW_DAYS * 24L * 60 * 60 * 1000
+        prefs.edit()
+            .putLong(KEY_REVIEW_UNTIL, until)
+            .remove(KEY_REVIEW_FAILS)
+            .remove(KEY_REVIEW_LOCK_UNTIL)
+            .apply()
+        _state.update {
+            it.copy(
+                isPremium = true,
+                source = it.source?.takeIf { s -> s != PremiumSource.REVIEW } ?: PremiumSource.REVIEW,
+                reviewUntil = until,
+                message = tr("Código aceptado: tienes todas las funciones Premium durante %1\$s días.", REVIEW_DAYS),
+            )
+        }
+        return true
+    }
+
+    /**
+     * Huella lenta del código (PBKDF2-HMAC-SHA256). Así, aunque alguien saque la huella del APK,
+     * probar combinaciones en su computadora es muchísimo más lento que con un SHA-256 simple.
+     * Debe coincidir con REVIEW_CODE_HASH de gradle.properties (mismo salt e iteraciones).
+     */
+    private fun reviewHash(code: String): String {
+        val spec = javax.crypto.spec.PBEKeySpec(
+            code.toCharArray(), REVIEW_SALT.toByteArray(Charsets.UTF_8), REVIEW_ITERATIONS, 256,
+        )
+        return try {
+            javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                .generateSecret(spec).encoded
+                .joinToString("") { "%02x".format(it) }
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
+    private fun waitText(ms: Long): String {
+        val minutes = ((ms + 59_999) / 60_000).toInt()
+        return if (minutes <= 1) tr("1 minuto") else tr("%1\$s minutos", minutes)
+    }
 
     private fun savePurchased(source: PremiumSource?) {
         prefs.edit().putString(KEY_SOURCE, source?.name).apply()
     }
 
-    /** Elige la oferta con prueba gratis si el usuario puede usarla; si no, el plan base. */
-    private fun pickSubscriptionOffer(pd: ProductDetails): ProductDetails.SubscriptionOfferDetails? {
-        val offers = pd.subscriptionOfferDetails.orEmpty().filter { it.basePlanId == BASE_PLAN_MONTHLY }
-            .ifEmpty { pd.subscriptionOfferDetails.orEmpty() }
+    /** Del plan base pedido, la oferta con prueba gratis si el usuario puede usarla; si no, el plan base. */
+    private fun pickSubscriptionOffer(pd: ProductDetails, basePlan: String): ProductDetails.SubscriptionOfferDetails? {
+        val offers = pd.subscriptionOfferDetails.orEmpty().filter { it.basePlanId == basePlan }
         return offers.firstOrNull { o -> o.pricingPhases.pricingPhaseList.any { it.priceAmountMicros == 0L } }
             ?: offers.firstOrNull { it.offerId == null }
             ?: offers.firstOrNull()
@@ -364,10 +457,21 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
 
     companion object {
         private const val TAG = "XyntraPremium"
-        const val SUB_MONTHLY = "premium_mensual"
+        /** La suscripción Premium (crear en Play Console con este ID). */
+        const val SUB_ID = "xyntra_premium"
         const val BASE_PLAN_MONTHLY = "mensual"
+        const val BASE_PLAN_YEARLY = "anual"
+        /** IDs viejos: solo para reconocer compras de pruebas anteriores. */
+        const val SUB_MONTHLY_OLD = "premium_mensual"
         const val LIFETIME = "premium_de_por_vida"
         private const val KEY_SOURCE = "purchased_source"
         private const val KEY_OLD_TEST = "test_premium"
+        private const val KEY_REVIEW_UNTIL = "review_until"
+        const val REVIEW_DAYS = 30
+        private const val KEY_REVIEW_FAILS = "review_fails"
+        private const val KEY_REVIEW_LOCK_UNTIL = "review_lock_until"
+        private const val REVIEW_FREE_ATTEMPTS = 5
+        private const val REVIEW_SALT = "xyntra-review-v2"
+        private const val REVIEW_ITERATIONS = 60_000
     }
 }

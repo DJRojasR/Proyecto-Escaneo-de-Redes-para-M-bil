@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Falsos positivos de OWASP Dependency-Check, revisados uno por uno (2 dic 2026).
+     Dependency-Check compara nombres de librerías con la base NVD y a veces las
+     confunde con otros productos. Cada entrada explica por qué no aplica a XYNTRA. -->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+
+    <suppress>
+        <notes>androidx.sqlite es solo una capa Java sobre el SQLite que trae Android. No incluye
+        SQLite (el programa en C); los CVE de SQLite se corrigen con las actualizaciones de
+        seguridad del teléfono, no de la app. Además XYNTRA solo abre su propia base de datos.</notes>
+        <packageUrl regex="true">^pkg:maven/androidx\.sqlite/.*$</packageUrl>
+        <cpe>cpe:/a:sqlite:sqlite</cpe>
+    </suppress>
+
+    <suppress>
+        <notes>CVE de 2008 del navegador antiguo de Android. androidx.browser (Custom Tabs) es otra cosa.</notes>
+        <packageUrl regex="true">^pkg:maven/androidx\.browser/.*$</packageUrl>
+        <cve>CVE-2008-7298</cve>
+    </suppress>
+
+    <suppress>
+        <notes>CVE de 2008 de "Google Apps SAML" y del SDK de Android m3/m5 (anterior a Android 1.0).
+        Se confunden con las librerías de Play Services por el nombre "google".</notes>
+        <packageUrl regex="true">^pkg:maven/com\.google\.android\.gms/.*$</packageUrl>
+        <cve>CVE-2008-3891</cve>
+        <cve>CVE-2008-0986</cve>
+    </suppress>
+
+    <suppress>
+        <notes>CVE-2026-53914 afecta la caché de compilación del compilador de Kotlin (en la PC del
+        programador), no a kotlin-stdlib dentro de la app. Pendiente: subir Kotlin a 2.4.20+
+        cuando se actualice el plugin de Android.</notes>
+        <packageUrl regex="true">^pkg:maven/org\.jetbrains\.kotlin/kotlin-stdlib.*$</packageUrl>
+        <cve>CVE-2026-53914</cve>
+    </suppress>
+</suppressions>

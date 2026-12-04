@@ -45,13 +45,11 @@ class XyntraApp : Application() {
         premium = PremiumManager(this)
         ads = AdsManager(this) { premium.isPremium }
         Notifier.createChannels(this)
+        // Android 12+: para leer el nombre del WiFi hay que escuchar la red desde el inicio.
+        com.xyntra.wifiscanner.net.NetworkInfoProvider.SsidWatcher.ensure(this)
         premium.start()
 
-        // Si el usuario deja de ser Premium (o lo vuelve a ser), se ajusta la vigilancia.
-        appScope.launch {
-            premium.state.map { it.isPremium }.distinctUntilChanged().collect { isPremium ->
-                MonitorScheduler.apply(this@XyntraApp, settings.monitor.value, isPremium, reschedule = false)
-            }
-        }
+        // La Vigilancia de la red es gratis: al abrir la app nos aseguramos de que siga programada.
+        MonitorScheduler.apply(this, settings.monitor.value, reschedule = false)
     }
 }

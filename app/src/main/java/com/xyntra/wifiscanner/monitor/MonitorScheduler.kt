@@ -25,14 +25,16 @@ object MonitorScheduler {
      * Activa o cancela las tareas según los ajustes. [reschedule] = true cuando el
      * usuario acaba de cambiar los ajustes (recalcula la hora del escaneo diario).
      */
-    fun apply(context: Context, s: MonitorSettings, premium: Boolean, reschedule: Boolean) {
+    fun apply(context: Context, s: MonitorSettings, reschedule: Boolean) {
         val wm = WorkManager.getInstance(context)
         val constraints = Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
+            // Sin exigir Internet: la red local se escanea igual, y así se detectan las caídas.
+            // (Sin WiFi, el trabajo termina solo al no encontrar la red vigilada.)
+            .setRequiredNetworkType(NetworkType.NOT_REQUIRED)
             .setRequiresBatteryNotLow(true)
             .build()
 
-        if (premium && s.autoEnabled && s.networkKey != null) {
+        if (s.autoEnabled && s.networkKey != null) {
             val minutes = s.intervalMinutes.coerceAtLeast(15).toLong()
             val req = PeriodicWorkRequestBuilder<BackgroundScanWorker>(minutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
@@ -43,7 +45,7 @@ object MonitorScheduler {
             wm.cancelUniqueWork(WORK_AUTO)
         }
 
-        if (premium && s.dailyEnabled && s.networkKey != null) {
+        if (s.dailyEnabled && s.networkKey != null) {
             val req = PeriodicWorkRequestBuilder<BackgroundScanWorker>(24, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .setInitialDelay(millisUntil(s.dailyHour, s.dailyMinute), TimeUnit.MILLISECONDS)
