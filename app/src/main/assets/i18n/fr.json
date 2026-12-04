@@ -1551,5 +1551,10 @@
   "XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve.": "XYNTRA vérifie votre Internet en arrière-plan et vous prévient aussitôt quand il tombe et quand il revient.",
   "y %1$s más": "et %1$s de plus",
   "¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.": "Vous ne le reconnaissez pas ? Vérifiez qui a le mot de passe de votre WiFi ou changez-le.",
-  "Última revisión automática: %1$s": "Dernière vérification automatique : %1$s"
+  "Última revisión automática: %1$s": "Dernière vérification automatique : %1$s",
+  "Ampliar": "Agrandir",
+  "Ancho del área de dibujo, de izquierda a derecha: %1$s m": "Largeur de la zone de dessin, de gauche à droite : %1$s m",
+  "Mantener el tamaño de lo que ya dibujaste": "Garder la taille de ce que vous avez déjà dessiné",
+  "Lo que ya dibujaste se estira o encoge con el nuevo tamaño.": "Ce que vous avez déjà dessiné s'étire ou rétrécit avec la nouvelle taille.",
+  "Solo se agranda (o achica) el espacio alrededor. Ideal para casas grandes.": "Seul l'espace autour s'agrandit (ou se réduit). Idéal pour les grandes maisons."
 }

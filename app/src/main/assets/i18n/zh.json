@@ -1551,5 +1551,10 @@
   "XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve.": "XYNTRA 在后台检查你的网络，断网和恢复时立即提醒你。",
   "y %1$s más": "还有 %1$s 台",
   "¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.": "不认识它？查看谁有你的 WiFi 密码，或者修改密码。",
-  "Última revisión automática: %1$s": "最近一次自动检查：%1$s"
+  "Última revisión automática: %1$s": "最近一次自动检查：%1$s",
+  "Ampliar": "扩大",
+  "Ancho del área de dibujo, de izquierda a derecha: %1$s m": "绘图区域宽度（从左到右）：%1$s 米",
+  "Mantener el tamaño de lo que ya dibujaste": "保持已绘制内容的大小",
+  "Lo que ya dibujaste se estira o encoge con el nuevo tamaño.": "已绘制的内容会随新尺寸拉伸或缩小。",
+  "Solo se agranda (o achica) el espacio alrededor. Ideal para casas grandes.": "只扩大（或缩小）周围的空间。适合大房子。"
 }

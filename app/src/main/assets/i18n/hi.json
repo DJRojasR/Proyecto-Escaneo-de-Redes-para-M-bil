@@ -1551,5 +1551,10 @@
   "XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve.": "XYNTRA पृष्ठभूमि में आपका इंटरनेट जाँचता है और बंद होने व लौटने पर तुरंत बताता है।",
   "y %1$s más": "और %1$s",
   "¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.": "पहचान नहीं रहे? देखें किसके पास आपका WiFi पासवर्ड है या उसे बदल दें।",
-  "Última revisión automática: %1$s": "आखिरी स्वचालित जाँच: %1$s"
+  "Última revisión automática: %1$s": "आखिरी स्वचालित जाँच: %1$s",
+  "Ampliar": "बढ़ाएँ",
+  "Ancho del área de dibujo, de izquierda a derecha: %1$s m": "ड्रॉइंग क्षेत्र की चौड़ाई, बाएँ से दाएँ: %1$s मी",
+  "Mantener el tamaño de lo que ya dibujaste": "जो बनाया है उसका आकार बनाए रखें",
+  "Lo que ya dibujaste se estira o encoge con el nuevo tamaño.": "जो आपने बनाया है वह नए आकार के साथ खिंचेगा या सिकुड़ेगा।",
+  "Solo se agranda (o achica) el espacio alrededor. Ideal para casas grandes.": "सिर्फ़ आसपास की जगह बढ़ती (या घटती) है। बड़े घरों के लिए बढ़िया।"
 }

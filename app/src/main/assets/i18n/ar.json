@@ -1551,5 +1551,10 @@
   "XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve.": "يفحص XYNTRA الإنترنت في الخلفية وينبهك فورًا عند انقطاعه وعند عودته.",
   "y %1$s más": "و%1$s أخرى",
   "¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.": "لا تعرفه؟ تحقق ممن لديه كلمة مرور WiFi أو غيّرها.",
-  "Última revisión automática: %1$s": "آخر فحص تلقائي: %1$s"
+  "Última revisión automática: %1$s": "آخر فحص تلقائي: %1$s",
+  "Ampliar": "توسيع",
+  "Ancho del área de dibujo, de izquierda a derecha: %1$s m": "عرض مساحة الرسم من اليسار إلى اليمين: %1$s م",
+  "Mantener el tamaño de lo que ya dibujaste": "الحفاظ على حجم ما رسمته",
+  "Lo que ya dibujaste se estira o encoge con el nuevo tamaño.": "ما رسمته سيتمدد أو ينكمش مع الحجم الجديد.",
+  "Solo se agranda (o achica) el espacio alrededor. Ideal para casas grandes.": "تتسع (أو تضيق) المساحة المحيطة فقط. مثالي للمنازل الكبيرة."
 }

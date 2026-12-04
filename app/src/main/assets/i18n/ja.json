@@ -1551,5 +1551,10 @@
   "XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve.": "XYNTRAはバックグラウンドでインターネットを確認し、切れたときと戻ったときにすぐお知らせします。",
   "y %1$s más": "ほか%1$s台",
   "¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.": "心当たりがありませんか？WiFiのパスワードを知っている人を確認するか、変更してください。",
-  "Última revisión automática: %1$s": "最後の自動チェック：%1$s"
+  "Última revisión automática: %1$s": "最後の自動チェック：%1$s",
+  "Ampliar": "広げる",
+  "Ancho del área de dibujo, de izquierda a derecha: %1$s m": "描画エリアの幅（左から右）：%1$s m",
+  "Mantener el tamaño de lo que ya dibujaste": "描いたものの大きさを保つ",
+  "Lo que ya dibujaste se estira o encoge con el nuevo tamaño.": "描いたものが新しいサイズに合わせて伸び縮みします。",
+  "Solo se agranda (o achica) el espacio alrededor. Ideal para casas grandes.": "周りのスペースだけが広がり（または狭まり）ます。大きな家に最適です。"
 }

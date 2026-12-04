@@ -1551,5 +1551,10 @@
   "XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve.": "XYNTRA проверяет интернет в фоне и сразу сообщает, когда он пропадает и когда возвращается.",
   "y %1$s más": "и ещё %1$s",
   "¿No lo reconoces? Revisa quién tiene tu clave WiFi o cámbiala.": "Не узнаёте его? Проверьте, у кого есть пароль от WiFi, или смените его.",
-  "Última revisión automática: %1$s": "Последняя автоматическая проверка: %1$s"
+  "Última revisión automática: %1$s": "Последняя автоматическая проверка: %1$s",
+  "Ampliar": "Расширить",
+  "Ancho del área de dibujo, de izquierda a derecha: %1$s m": "Ширина области рисования, слева направо: %1$s м",
+  "Mantener el tamaño de lo que ya dibujaste": "Сохранить размер уже нарисованного",
+  "Lo que ya dibujaste se estira o encoge con el nuevo tamaño.": "Уже нарисованное растянется или сожмётся под новый размер.",
+  "Solo se agranda (o achica) el espacio alrededor. Ideal para casas grandes.": "Увеличится (или уменьшится) только пространство вокруг. Идеально для больших домов."
 }
