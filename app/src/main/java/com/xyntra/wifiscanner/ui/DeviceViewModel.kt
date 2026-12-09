@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,6 +45,9 @@ data class DeviceDetailState(
     /** true si respondió en el último escaneo de su red; null si aún no se sabe. */
     val online: Boolean? = null,
 )
+
+/** Un análisis de puertos dura al menos esto, para que el usuario vea que se revisó. */
+private const val MIN_PORT_SCAN_MS = 2500L
 
 class DeviceViewModel(application: Application, savedState: SavedStateHandle) : AndroidViewModel(application) {
 
@@ -135,9 +139,12 @@ class DeviceViewModel(application: Application, savedState: SavedStateHandle) : 
                 it.copy(portScanRunning = true, portScanProgress = 0f, portScanMessage = null, portScanLabel = label)
             }
             try {
+                val startedAt = System.currentTimeMillis()
+                // La barra no avanza más rápido que el mínimo, para que se note que está revisando
+                fun shown(p: Float) = minOf(p, (System.currentTimeMillis() - startedAt) / MIN_PORT_SCAN_MS.toFloat())
                 val before = _state.value.device?.openPorts.orEmpty().toSet()
                 val (firstOpen, responded) = inspector.scanPorts(ip, ports, timeoutMs, inFlight) { p ->
-                    _state.update { it.copy(portScanProgress = p) }
+                    _state.update { it.copy(portScanProgress = shown(p)) }
                 }
                 // Los que estaban abiertos y ahora no contestaron: los revisamos otra vez con más
                 // paciencia, para no borrarlos por una respuesta lenta.
@@ -147,6 +154,12 @@ class DeviceViewModel(application: Application, savedState: SavedStateHandle) : 
                 } else emptyList()
                 val open = (firstOpen + rescued).distinct().sorted()
                 val closed = missing.filter { it !in rescued }.sorted()
+                // Si terminó muy rápido, completa la barra con calma hasta el mínimo (unos 2,5 s)
+                while (System.currentTimeMillis() - startedAt < MIN_PORT_SCAN_MS) {
+                    _state.update { it.copy(portScanProgress = shown(1f)) }
+                    delay(80)
+                }
+                _state.update { it.copy(portScanProgress = 1f) }
 
                 // Si el equipo no respondió (apagado o dormido), no tocamos lo que ya sabíamos
                 if (responded) {

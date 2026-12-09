@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Saber si estás en WiFi, tu IP, la máscara y el router (sin pedir ubicación) -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Para medir la velocidad de los datos móviles aunque el teléfono esté en un WiFi sin Internet -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <!-- Solo para "Revisión de tu red" y "Analizador de canales": Android exige ubicación para ver detalles
          de redes WiFi (tipo de protección y WPS). No se usa ni guarda la ubicación. -->

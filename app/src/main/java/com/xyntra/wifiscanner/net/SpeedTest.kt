@@ -32,7 +32,8 @@ import java.util.concurrent.atomic.AtomicLong
  * Importante: M-Lab publica los resultados con la IP pública del usuario como datos
  * abiertos para investigación. Por eso la app pide permiso antes de la primera prueba.
  */
-class SpeedTest(appVersion: String) {
+/** [network]: si no es null, la prueba va por esa red (por ejemplo, los datos móviles). */
+class SpeedTest(appVersion: String, network: android.net.Network? = null) {
 
     data class Server(val city: String?, val country: String?, val downloadUrl: String, val uploadUrl: String) {
         val place: String get() = listOfNotNull(city, country).joinToString(", ").ifEmpty { "Servidor M-Lab" }
@@ -47,6 +48,15 @@ class SpeedTest(appVersion: String) {
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
+        .apply {
+            if (network != null) {
+                socketFactory(network.socketFactory)
+                dns(object : okhttp3.Dns {
+                    override fun lookup(hostname: String): List<java.net.InetAddress> =
+                        network.getAllByName(hostname).toList()
+                })
+            }
+        }
         .build()
 
     /** Busca el servidor de M-Lab más cercano y disponible. */

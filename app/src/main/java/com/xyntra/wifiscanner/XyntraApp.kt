@@ -51,5 +51,7 @@ class XyntraApp : Application() {
 
         // La Vigilancia de la red es gratis: al abrir la app nos aseguramos de que siga programada.
         MonitorScheduler.apply(this, settings.monitor.value, reschedule = false)
+        // Resumen semanal de la red (gratis): se programa una sola vez
+        com.xyntra.wifiscanner.monitor.WeeklySummaryWorker.schedule(this)
     }
 }

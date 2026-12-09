@@ -74,6 +74,8 @@ import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.MailOutline
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.BugReport
@@ -281,6 +283,28 @@ fun SettingsScreen(
                 },
                 leadingContent = { Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = PremiumGold) },
             )
+            // Quien tiene Premium puede ver la app como la ve un usuario gratis, y volver
+            if (p.isPremium || p.simulatingFree) {
+                ListItem(
+                    headlineContent = { Text(tr("Ver la app sin Premium")) },
+                    supportingContent = {
+                        Text(
+                            if (p.simulatingFree) tr("Estás viendo la versión gratis, con anuncios y candados. Apágalo para volver a Premium.")
+                            else tr("Mira cómo la ven los usuarios gratis, con anuncios y candados. Tu Premium no se pierde.")
+                        )
+                    },
+                    trailingContent = {
+                        androidx.compose.material3.Switch(
+                            checked = p.simulatingFree,
+                            onCheckedChange = { on ->
+                                premium.setSimulateFree(on)
+                                // Para que los anuncios carguen sin tener que reiniciar la app
+                                if (on) activity?.let { ads.gatherConsent(it) }
+                            },
+                        )
+                    },
+                )
+            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             // ---------------------------------------------------------------- General
@@ -358,6 +382,18 @@ fun SettingsScreen(
                 headlineContent = { Text(tr("¿Qué estoy viendo?")) },
                 supportingContent = { Text(tr("Explicaciones sencillas de IP, router, puertos, latencia y más.")) },
                 leadingContent = { Icon(Icons.Outlined.School, contentDescription = null) },
+            )
+            ListItem(
+                modifier = Modifier.clickable { com.xyntra.wifiscanner.ui.Feedback.sendSuggestion(context) },
+                headlineContent = { Text(tr("Enviar una sugerencia")) },
+                supportingContent = { Text(tr("¿Algo no funciona o se te ocurre una mejora? Escríbenos: leemos todo.")) },
+                leadingContent = { Icon(Icons.Outlined.MailOutline, contentDescription = null) },
+            )
+            ListItem(
+                modifier = Modifier.clickable { com.xyntra.wifiscanner.ui.Feedback.openStore(context) },
+                headlineContent = { Text(tr("Calificar XYNTRA")) },
+                supportingContent = { Text(tr("Si te gusta la app, tu opinión en Google Play nos ayuda mucho.")) },
+                leadingContent = { Icon(Icons.Outlined.StarOutline, contentDescription = null) },
             )
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 

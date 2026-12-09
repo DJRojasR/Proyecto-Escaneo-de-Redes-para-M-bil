@@ -1,0 +1,39 @@
+¿Alguien usa tu WiFi sin permiso? ¿Tu Internet va lento y no sabes por qué? XYNTRA te muestra en segundos quién está conectado a tu red, te explica en palabras sencillas qué es cada equipo y te avisa si se conecta alguien que no conoces, aunque no abras la app.
+
+🛡️ VIGILANCIA GRATIS, DE VERDAD
+• XYNTRA revisa tu red sola cada 15, 30 o 60 minutos y te avisa si entra un equipo nuevo.
+• Resumen semanal: cuántos equipos se conectaron, si hubo nuevos y cómo anduvo tu Internet.
+• "Encontré un desconocido": pasos claros para sacarlo de tu red.
+
+📱 QUIÉN ESTÁ EN TU WIFI
+• Lista de todos los equipos: celulares, TVs, consolas, cámaras, routers…
+• Ponles nombre ("Celular de mamá", "TV de la sala") y márcalos como tuyos.
+• Ficha de cada equipo con sus puertos abiertos y qué significa cada uno.
+• Historial de quién entró y salió de tu red.
+
+🔍 REVISA Y MEJORA TU RED (GRATIS)
+• Revisión de tu red: puntaje de seguridad, equipos riesgosos y por qué tu Internet va lento.
+• Seguridad de tu WiFi: comprueba si usas WPA2/WPA3 y si el WPS está activo.
+• Prueba de velocidad del WiFi y de tus datos móviles.
+• Comparte tu WiFi con un código QR, sin dictar la contraseña.
+• Mis redes: casa, trabajo… cada una con su propia lista.
+• Exporta tu inventario en PDF o CSV.
+
+⭐ PREMIUM
+• Sin anuncios.
+• Mapa de red en vivo: tu router al centro y cada equipo conectado.
+• Plano de tu casa y mapa de calor WiFi (también con realidad aumentada) para encontrar las zonas sin señal.
+• Analizador de canales WiFi: el canal más libre para tu router.
+• Monitor de latencia en vivo.
+• Aviso cuando se cae tu Internet o cuando se desenchufa un AP o repetidor de tu casa.
+• Historial completo y widget.
+
+🔒 TU RED NO SALE DE TU TELÉFONO
+Todo el análisis ocurre dentro de tu red. No necesitas cuenta y tus equipos no se suben a ningún servidor.
+
+ℹ️ BUENO SABERLO
+• Android no deja ver la dirección MAC de otros equipos, así que algunos aparecen sin nombre hasta que tú se lo pones.
+• ¿Un equipo que no conoces? Te enseñamos a bloquearlo y a cambiar tu clave en minutos.
+• La versión gratis muestra algunos anuncios; con Premium desaparecen.
+
+Disponible en español, inglés, portugués, francés, alemán, italiano, ruso, árabe, hindi, indonesio, japonés y chino.

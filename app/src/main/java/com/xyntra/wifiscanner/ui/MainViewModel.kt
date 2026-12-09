@@ -68,6 +68,8 @@ data class HomeState(
     val progress: Float = 0f,
     val phase: ScanPhase = ScanPhase.DONE,
     val devices: List<DeviceItem> = emptyList(),
+    /** Equipos que no se ven hace más de 7 días: van aparte para no llenar la lista ni el mapa. */
+    val oldDevices: List<DeviceItem> = emptyList(),
     val onlineCount: Int = 0,
     val lastScan: ScanRecord? = null,
     val newDevices: List<Device> = emptyList(),
@@ -182,8 +184,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             checkWifiSecurity(force = changed)
+            adoptNetworkForMonitoring(net)
             reloadFromDb()
         }
+    }
+
+    private fun adoptNetworkForMonitoring(net: LocalNetwork?) {
+        val m = app.settings.monitor.value
+        if (net == null || !net.isWifi || m.networkKey != null || !(m.autoEnabled || m.dailyEnabled)) return
+        val new = m.copy(networkKey = net.key)
+        app.settings.setMonitor(new)
+        com.xyntra.wifiscanner.monitor.MonitorScheduler.apply(app, new, reschedule = false)
     }
 
     fun dismissNetworkChanged() = _home.update { it.copy(networkChanged = false) }
@@ -315,6 +326,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val now = System.currentTimeMillis()
                         val devices = repo.devices(net.key)
                         val events = repo.eventsBetween(net.key, started, now)
+                        if (app.premium.isPremium) {
+                            com.xyntra.wifiscanner.monitor.InfraWatch.evaluate(app, net.key, summary.scanId, devices, events)
+                        }
                         com.xyntra.wifiscanner.monitor.AlertEngine
                             .evaluate(repo, net.key, devices, events, now)
                             .forEach { alert ->
@@ -467,7 +481,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val scanning = s.scanning
         val lastScanId = s.lastScan?.id
         val items = ArrayList<DeviceItem>()
+        val oldItems = ArrayList<DeviceItem>()
         val usedIps = HashSet<String>()
+        val oldBefore = System.currentTimeMillis() - com.xyntra.wifiscanner.data.OLD_DEVICE_MS
 
         for (d in dbDevices) {
             val liveHost = if (scanning) live[d.ip] else null
@@ -478,7 +494,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 else -> Presence.OFFLINE
             }
             if (liveHost != null) usedIps += d.ip
-            items += DeviceItem(
+            val isOld = presence == Presence.OFFLINE && d.lastSeen < oldBefore && !d.isSelf && !d.isGateway
+            (if (isOld) oldItems else items) += DeviceItem(
                 id = d.id,
                 ip = d.ip,
                 title = d.displayName,
@@ -525,7 +542,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
         val online = sorted.count { it.presence == Presence.ONLINE }
         val untrusted = sorted.count { it.presence == Presence.ONLINE && !it.trusted && it.id != null }
-        _home.update { it.copy(devices = sorted, onlineCount = online, untrustedOnline = untrusted) }
+        val old = oldItems.sortedByDescending { it.lastSeen ?: 0L }
+        _home.update { it.copy(devices = sorted, oldDevices = old, onlineCount = online, untrustedOnline = untrusted) }
     }
 
     private fun subtitleFor(

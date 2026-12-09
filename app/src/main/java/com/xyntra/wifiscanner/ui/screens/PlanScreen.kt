@@ -140,6 +140,9 @@ import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import com.xyntra.wifiscanner.ui.components.rememberIsRealPremium
 import com.xyntra.wifiscanner.ui.components.ProTag
 import com.xyntra.wifiscanner.ui.components.ProFeatureDialog
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.outlined.Straighten
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 
 // ======================================================================== estado y lógica
 
@@ -170,6 +173,10 @@ data class PlanState(
     /** Foto del plano de este piso (Pro), para calcar encima. */
     val photoPath: String? = null,
     val photoAlpha: Float = 0.5f,
+    /** Ajuste manual de la foto: corrimiento en metros y tamaño (1 = ajustada al piso). */
+    val photoDx: Float = 0f,
+    val photoDy: Float = 0f,
+    val photoScale: Float = 1f,
     /** Cambia cada vez que se reemplaza la foto, para volver a cargarla. */
     val photoStamp: Long = 0L,
 ) {
@@ -226,6 +233,9 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 photoPath = selected?.let { photoFile(it) }?.takeIf { it.exists() }?.absolutePath,
                 photoAlpha = selected?.let { prefs.getFloat("photo_alpha_$it", 0.5f) } ?: 0.5f,
                 photoStamp = selected?.let { photoFile(it) }?.takeIf { it.exists() }?.lastModified() ?: 0L,
+                photoDx = selected?.let { prefs.getFloat("photo_dx_$it", 0f) } ?: 0f,
+                photoDy = selected?.let { prefs.getFloat("photo_dy_$it", 0f) } ?: 0f,
+                photoScale = selected?.let { prefs.getFloat("photo_scale_$it", 1f) } ?: 1f,
             )
         }
     }
@@ -252,47 +262,35 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
      * Dibuja un departamento de ejemplo en el piso vacío: sala-comedor, cocina, 2 dormitorios,
      * puertas, ventanas y el router. Así el usuario ve cómo se ve un plano terminado.
      */
-    fun loadExample() {
+    /** El ejemplo gratis (departamento de 2 dormitorios). */
+    fun loadExample() = loadTemplate(com.xyntra.wifiscanner.ui.heat.PlanTemplates.basic())
+
+    /**
+     * Dibuja un diseño de casa listo para usar, centrado en el piso. Si el piso es más chico
+     * que el diseño, se agranda para que entre con un margen.
+     */
+    fun loadTemplate(t: com.xyntra.wifiscanner.ui.heat.PlanTemplate) {
         val floor = _state.value.selectedFloorId ?: return
         if (_state.value.items.isNotEmpty()) return
         val router = _state.value.devices.firstOrNull { it.isGateway }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                // Medidas en metros (departamento de 12 × 17,6 m), centrado en el piso real
-                val w = _state.value.floor?.widthM ?: 12f
+                val needed = maxOf(t.widthM + 2f, (t.heightM + 2f) * PLAN_ASPECT)
+                var w = _state.value.floor?.widthM ?: com.xyntra.wifiscanner.data.DEFAULT_FLOOR_WIDTH_M
+                if (w < needed) {
+                    w = kotlin.math.ceil(needed.toDouble()).toFloat()
+                    repo.setHeatFloorWidth(floor, w)
+                }
                 val h = w / PLAN_ASPECT
-                val ox = (w - 12f) / 2f
-                val oy = (h - 12f / PLAN_ASPECT) / 2f
+                val ox = (w - t.widthM) / 2f
+                val oy = (h - t.heightM) / 2f
                 fun fx(m: Float) = (m + ox) / w
                 fun fy(m: Float) = (m + oy) / h
-                fun seg(k: PlanKind, x1: Float, y1: Float, x2: Float, y2: Float) =
-                    repo.addPlanItem(floor, k, fx(x1), fy(y1), fx(x2), fy(y2))
-                val W = PlanKind.WALL; val D = PlanKind.DOOR; val V = PlanKind.WINDOW
-                // Arriba
-                seg(W, 1f, 3.8f, 3f, 3.8f); seg(V, 3f, 3.8f, 5f, 3.8f); seg(W, 5f, 3.8f, 8.5f, 3.8f)
-                seg(V, 8.5f, 3.8f, 10f, 3.8f); seg(W, 10f, 3.8f, 11f, 3.8f)
-                // Derecha
-                seg(W, 11f, 3.8f, 11f, 15.8f)
-                // Abajo
-                seg(W, 1f, 15.8f, 2.5f, 15.8f); seg(V, 2.5f, 15.8f, 4.5f, 15.8f); seg(W, 4.5f, 15.8f, 7.5f, 15.8f)
-                seg(V, 7.5f, 15.8f, 9.5f, 15.8f); seg(W, 9.5f, 15.8f, 11f, 15.8f)
-                // Izquierda con la puerta de entrada
-                seg(W, 1f, 3.8f, 1f, 6.3f); seg(D, 1f, 6.3f, 1f, 7.3f); seg(W, 1f, 7.3f, 1f, 15.8f)
-                // Pared del medio con las puertas de los dormitorios
-                seg(W, 1f, 9.8f, 2.5f, 9.8f); seg(D, 2.5f, 9.8f, 3.5f, 9.8f); seg(W, 3.5f, 9.8f, 7.5f, 9.8f)
-                seg(D, 7.5f, 9.8f, 8.5f, 9.8f); seg(W, 8.5f, 9.8f, 11f, 9.8f)
-                // Entre los dormitorios y la cocina
-                seg(W, 6f, 9.8f, 6f, 15.8f)
-                seg(W, 7.5f, 3.8f, 7.5f, 6.3f)
-                // Ambientes
-                repo.addPlanItem(floor, PlanKind.LABEL, fx(4f), fy(7.2f), label = tr("Sala y comedor"))
-                repo.addPlanItem(floor, PlanKind.LABEL, fx(9.25f), fy(5.4f), label = tr("Cocina"))
-                repo.addPlanItem(floor, PlanKind.LABEL, fx(3.5f), fy(12.8f), label = tr("Dormitorio"))
-                repo.addPlanItem(floor, PlanKind.LABEL, fx(8.5f), fy(12.8f), label = tr("Dormitorio 2"))
-                // El router, en la sala
+                t.segments.forEach { g -> repo.addPlanItem(floor, g.kind, fx(g.x1), fy(g.y1), fx(g.x2), fy(g.y2)) }
+                t.labels.forEach { b -> repo.addPlanItem(floor, PlanKind.LABEL, fx(b.x), fy(b.y), label = b.text) }
                 if (router != null) {
-                    repo.addPlanItem(floor, PlanKind.DEVICE, fx(6.6f), fy(8.8f), deviceId = router.id)
-                    repo.setHeatRouter(floor, fx(6.6f), fy(8.8f))
+                    repo.addPlanItem(floor, PlanKind.DEVICE, fx(t.routerX), fy(t.routerY), deviceId = router.id)
+                    repo.setHeatRouter(floor, fx(t.routerX), fy(t.routerY))
                 }
             }
             setExampleFloor(floor, true)
@@ -326,6 +324,24 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) { photoFile(floor).delete() }
             reload()
         }
+    }
+
+    /** Mueve ([dxM], [dyM] en metros) y agranda ([zoom]) la foto para que calce con el dibujo. */
+    fun transformPhoto(dxM: Float, dyM: Float, zoom: Float) {
+        val floor = _state.value.selectedFloorId ?: return
+        val st = _state.value
+        val scale = (st.photoScale * zoom).coerceIn(0.2f, 6f)
+        val dx = st.photoDx + dxM
+        val dy = st.photoDy + dyM
+        prefs.edit().putFloat("photo_dx_$floor", dx).putFloat("photo_dy_$floor", dy).putFloat("photo_scale_$floor", scale).apply()
+        _state.update { it.copy(photoDx = dx, photoDy = dy, photoScale = scale) }
+    }
+
+    /** Vuelve la foto a su lugar: centrada y ajustada al piso. */
+    fun resetPhoto() {
+        val floor = _state.value.selectedFloorId ?: return
+        prefs.edit().remove("photo_dx_$floor").remove("photo_dy_$floor").remove("photo_scale_$floor").apply()
+        _state.update { it.copy(photoDx = 0f, photoDy = 0f, photoScale = 1f) }
     }
 
     fun setPhotoAlpha(alpha: Float) {
@@ -415,9 +431,16 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
     fun setWidth(widthM: Float, keepDrawing: Boolean = true) {
         val id = _state.value.selectedFloorId ?: return
         val old = _state.value.floor?.widthM ?: return
+        // Con "mantener el tamaño", el piso no puede quedar más chico que lo dibujado
+        // (si no, las paredes se salen y el mapa de calor no las muestra enteras).
+        val needed = _state.value.items.flatMap { listOf(it.x1 to it.y1, it.x2 to it.y2) }
+            .maxOfOrNull { (x, y) ->
+                maxOf(kotlin.math.abs(x - 0.5f) * 2f * old, kotlin.math.abs(y - 0.5f) * 2f * old)
+            }?.let { it + 1f } ?: 0f
+        val target = if (keepDrawing) maxOf(widthM, kotlin.math.ceil(needed)) else widthM
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                if (keepDrawing) repo.resizeFloorKeepingDrawing(id, old, widthM)
+                if (keepDrawing) repo.resizeFloorKeepingDrawing(id, old, target)
                 else repo.setHeatFloorWidth(id, widthM)
             }
             resetUndo()
@@ -449,6 +472,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             push(if (newId != null) PlanUndo.Added(newId) else PlanUndo.Changed(listOf(existing!!)))
+            growFloorIfNeeded()
             reload()
         }
     }
@@ -464,6 +488,7 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
                 routers.forEach { repo.setHeatRouter(it.floorId, it.x1, it.y1) }
             }
             push(PlanUndo.Changed(before))
+            growFloorIfNeeded()
             reload()
         }
     }
@@ -548,8 +573,34 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val id = withContext(Dispatchers.IO) { block(floor) }
             push(PlanUndo.Added(id))
+            growFloorIfNeeded()
             reload()
         }
+    }
+
+    /**
+     * Si lo dibujado se sale del piso, el piso se agranda solo (con margen), sin cambiar el
+     * tamaño real de nada. Así la casa puede crecer hacia cualquier lado sin límites invisibles.
+     */
+    private suspend fun growFloorIfNeeded() {
+        val floor = _state.value.selectedFloorId ?: return
+        val old = _state.value.floor?.widthM ?: return
+        val grew = withContext(Dispatchers.IO) {
+            val items = repo.planItems(floor)
+            val outside = items.any { i ->
+                listOf(i.x1, i.y1, i.x2, i.y2).any { it < 0f || it > 1f }
+            }
+            if (!outside) return@withContext false
+            val needed = items.flatMap { listOf(it.x1 to it.y1, it.x2 to it.y2) }.maxOf { (x, y) ->
+                maxOf(kotlin.math.abs(x - 0.5f) * 2f * old, kotlin.math.abs(y - 0.5f) * 2f * old)
+            }
+            // Un margen generoso para no tener que agrandarlo a cada rato
+            val target = kotlin.math.ceil(maxOf(needed + 4f, old * 1.25f)).coerceAtMost(200f)
+            repo.resizeFloorKeepingDrawing(floor, old, target)
+            true
+        }
+        // Las posiciones guardadas para deshacer quedaron en la escala anterior
+        if (grew) resetUndo()
     }
 }
 
@@ -609,7 +660,11 @@ private const val MAX_ZOOM = 8f
 fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val isPremium = rememberIsPremium()
-    var tool by remember { mutableStateOf(PlanTool.WALL) }
+    // Al entrar no hay herramienta elegida: un dedo mueve el plano. Al tocar una, se dibuja;
+    // al tocarla otra vez, se suelta.
+    var tool by remember { mutableStateOf(PlanTool.MOVE) }
+    var adjustPhoto by remember { mutableStateOf(false) }
+    var photoPanel by remember { mutableStateOf(true) }
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var sizing by remember { mutableStateOf(false) }
@@ -617,15 +672,16 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
     var labelAt by remember { mutableStateOf<Offset?>(null) }
     var deviceAt by remember { mutableStateOf<Offset?>(null) }
     var full by remember { mutableStateOf(false) }
-    // Foto del plano (Pro): solo con Premium pagado
+    // Diseños de casas: el básico es gratis; los demás, con Premium pagado
     val realPremium = rememberIsRealPremium()
-    var photoPro by remember { mutableStateOf(false) }
+    var templatePicker by remember { mutableStateOf(false) }
+    var templatePro by remember { mutableStateOf(false) }
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let(vm::setPhoto)
     }
     fun choosePhoto() {
-        if (realPremium) pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-        else photoPro = true
+        // La foto del plano es gratis
+        pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     val photo by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, s.photoPath, s.photoStamp) {
         value = s.photoPath?.let { path ->
@@ -706,59 +762,6 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
                 )
             }
 
-            // ---------- Foto del plano (Pro)
-            if (s.photoPath == null) {
-                androidx.compose.material3.AssistChip(
-                    onClick = ::choosePhoto,
-                    label = { Text(tr("Calcar desde una foto del plano")) },
-                    leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = if (realPremium) null else ({ ProTag() }),
-                )
-            }
-
-            // ---------- Ejemplo: piso vacío o mostrando el departamento de ejemplo
-            if (s.items.isEmpty()) {
-                androidx.compose.material3.Card(
-                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    ),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("¿No sabes por dónde empezar?"), style = MaterialTheme.typography.titleSmall)
-                        }
-                        Text(
-                            tr("Mira un departamento de ejemplo ya dibujado: paredes, puertas, ventanas, ambientes y el router."),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.Button(onClick = vm::loadExample) { Text(tr("Ver un ejemplo")) }
-                            TextButton(onClick = vm::openGuide) { Text(tr("Cómo se usa")) }
-                        }
-                    }
-                }
-            } else if (s.isExample) {
-                androidx.compose.material3.Card(
-                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    ),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr("Esto es un ejemplo"), style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            tr("Muévelo, toca las herramientas y mira cómo funciona. Cuando quieras, bórralo y dibuja tu casa, o úsalo como base y cámbialo."),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            androidx.compose.material3.Button(onClick = vm::clearExample) { Text(tr("Empezar el mío")) }
-                            TextButton(onClick = vm::keepExample) { Text(tr("Usarlo como base")) }
-                        }
-                    }
-                }
-            }
-
             if (full) {
                 FullscreenMap(
                     onClose = { full = false },
@@ -776,7 +779,7 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
                         s = s,
                         floor = floor,
                         tool = tool,
-                        onTool = { tool = it },
+                        onTool = { t -> tool = if (t == tool) PlanTool.MOVE else t; adjustPhoto = false },
                         onSegment = { kind, a, b -> vm.addSegment(kind, a.x, a.y, b.x, b.y) },
                         onLabel = { labelAt = it },
                         onDevice = { deviceAt = it },
@@ -789,6 +792,11 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
                         onToggleFullscreen = { full = false },
                         photo = photo,
                         photoAlpha = s.photoAlpha,
+                        photoDx = s.photoDx,
+                        photoDy = s.photoDy,
+                        photoScale = s.photoScale,
+                        adjustPhoto = adjustPhoto,
+                        onPhotoTransform = vm::transformPhoto,
                     )
                 }
             } else {
@@ -796,7 +804,7 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
                     s = s,
                     floor = floor,
                     tool = tool,
-                    onTool = { tool = it },
+                    onTool = { t -> tool = if (t == tool) PlanTool.MOVE else t; adjustPhoto = false },
                     onSegment = { kind, a, b -> vm.addSegment(kind, a.x, a.y, b.x, b.y) },
                     onLabel = { labelAt = it },
                     onDevice = { deviceAt = it },
@@ -809,51 +817,115 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
                     onToggleFullscreen = { full = true },
                     photo = photo,
                     photoAlpha = s.photoAlpha,
+                    photoDx = s.photoDx,
+                    photoDy = s.photoDy,
+                    photoScale = s.photoScale,
+                    adjustPhoto = adjustPhoto,
+                    onPhotoTransform = vm::transformPhoto,
                 )
             }
 
-            if (s.photoPath != null) {
-                androidx.compose.material3.Card(
-                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(tr("Foto de fondo"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-                            TextButton(onClick = ::choosePhoto) { Text(tr("Cambiar")) }
-                            TextButton(onClick = vm::removePhoto) { Text(tr("Quitar")) }
-                        }
-                        Text(
-                            tr("Dibuja las paredes encima de la foto. Si no coincide el tamaño, ajusta el ancho del piso en ⋮ › Tamaño del piso."),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(tr("Transparencia"), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 6.dp))
-                        androidx.compose.material3.Slider(
-                            value = s.photoAlpha,
-                            onValueChange = vm::setPhotoAlpha,
-                            valueRange = 0.1f..0.9f,
-                        )
-                    }
-                }
-            }
+            // ---------- Debajo del plano, ordenado: leyenda, accesos rápidos y paneles
+            PlanLegend()
             Text(
                 planHint(tool),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            PlanLegend()
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tr("Cada cuadro de la cuadrícula mide 1 m. Piso: %1\$s m de ancho.", formatMeters(floor.widthM)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (s.items.isEmpty()) {
+                    androidx.compose.material3.AssistChip(
+                        onClick = { templatePicker = true },
+                        label = { Text(tr("Diseños de casas")) },
+                        leadingIcon = { Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    )
+                }
+                androidx.compose.material3.AssistChip(
+                    onClick = { if (s.photoPath == null) choosePhoto() else photoPanel = !photoPanel },
+                    label = { Text(if (s.photoPath == null) tr("Foto del plano") else tr("Foto de fondo")) },
+                    leadingIcon = { Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 )
-                TextButton(onClick = { sizing = true }) { Text(tr("Ampliar")) }
+                androidx.compose.material3.AssistChip(
+                    onClick = { sizing = true },
+                    label = { Text(tr("Tamaño: %1\$s m", formatMeters(floor.widthM))) },
+                    leadingIcon = { Icon(Icons.Outlined.Straighten, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+                androidx.compose.material3.AssistChip(
+                    onClick = vm::openGuide,
+                    label = { Text(tr("Cómo se usa")) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+            }
+
+            // Ejemplo cargado: qué hacer con él
+            if (s.isExample) {
+                androidx.compose.material3.Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    ),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(tr("Esto es un ejemplo"), style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = vm::clearExample) { Text(tr("Empezar el mío")) }
+                            TextButton(onClick = vm::keepExample) { Text(tr("Usarlo como base")) }
+                        }
+                        // Debajo y a lo ancho, para que el texto no se parta
+                        OutlinedButton(
+                            onClick = { vm.clearExample(); templatePicker = true },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(tr("Ver otro diseño"))
+                        }
+                    }
+                }
+            }
+
+            // Foto de fondo: se abre y cierra desde su botón
+            if (s.photoPath != null && photoPanel) {
+                androidx.compose.material3.Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ),
+                ) {
+                    Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr("Transparencia"), style = MaterialTheme.typography.labelMedium)
+                            androidx.compose.material3.Slider(
+                                value = s.photoAlpha,
+                                onValueChange = vm::setPhotoAlpha,
+                                valueRange = 0.1f..1f,
+                                modifier = Modifier.weight(1f).padding(start = 12.dp),
+                            )
+                        }
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            FilterChip(
+                                selected = adjustPhoto,
+                                onClick = { adjustPhoto = !adjustPhoto; if (adjustPhoto) tool = PlanTool.MOVE },
+                                label = { Text(if (adjustPhoto) tr("Listo") else tr("Ajustar foto")) },
+                                leadingIcon = { Icon(Icons.Outlined.OpenWith, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                            )
+                            TextButton(onClick = vm::resetPhoto) { Text(tr("Centrar")) }
+                            TextButton(onClick = ::choosePhoto) { Text(tr("Cambiar")) }
+                            TextButton(onClick = { adjustPhoto = false; vm.removePhoto() }) { Text(tr("Quitar")) }
+                        }
+                        if (adjustPhoto) {
+                            Text(
+                                tr("Arrastra la foto con un dedo para moverla y pellizca con dos para agrandarla o achicarla, hasta que calce con la cuadrícula."),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
             OutlinedButton(onClick = onOpenHeatMap, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.Map, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -864,11 +936,21 @@ fun PlanScreen(vm: PlanViewModel, onOpenHeatMap: () -> Unit, onBack: () -> Unit)
     }
 
     // ---------- Diálogos
-    if (photoPro) {
+    if (templatePicker) {
+        TemplatePickerDialog(
+            realPremium = realPremium,
+            onPick = { t ->
+                templatePicker = false
+                if (t.free || realPremium) vm.loadTemplate(t) else templatePro = true
+            },
+            onDismiss = { templatePicker = false },
+        )
+    }
+    if (templatePro) {
         ProFeatureDialog(
-            title = tr("Calcar desde una foto del plano"),
-            text = tr("Sube una foto o imagen del plano de tu casa (del contrato, del arquitecto o una foto del papel) y dibuja las paredes encima en segundos."),
-            onDismiss = { photoPro = false },
+            title = tr("Más diseños de casas"),
+            text = tr("Monoambiente, departamentos de 1 y 3 dormitorios, casa con patio y oficina: listos para usar y editar a tu medida."),
+            onDismiss = { templatePro = false },
         )
     }
     if (isPremium && s.showGuide && !s.loading && !s.noWifi) {
@@ -1005,10 +1087,19 @@ private fun PlanCanvas(
     onToggleFullscreen: () -> Unit,
     photo: androidx.compose.ui.graphics.ImageBitmap? = null,
     photoAlpha: Float = 0.5f,
+    photoDx: Float = 0f,
+    photoDy: Float = 0f,
+    photoScale: Float = 1f,
+    adjustPhoto: Boolean = false,
+    onPhotoTransform: (Float, Float, Float) -> Unit = { _, _, _ -> },
 ) {
+    val photoTransform by rememberUpdatedState(onPhotoTransform)
     val widthM = floor.widthM
     val heightM = HeatGeometry.heightOf(widthM)
-    val bounds = HeatGeometry.Bounds(0f, 0f, widthM, heightM).grow(0.6f)
+    // Todo lo dibujado entra en la vista, aunque se salga del piso
+    val bounds = s.items.fold(HeatGeometry.Bounds(0f, 0f, widthM, heightM)) { b, it ->
+        b.include(it.x1 * widthM, it.y1 * heightM).include(it.x2 * widthM, it.y2 * heightM)
+    }.grow(0.6f)
     var zoom by remember(floor.id) { mutableFloatStateOf(1f) }
     var pan by remember(floor.id) { mutableStateOf(Offset.Zero) }
     // Trazo nuevo (en 0..1 del plano)
@@ -1047,8 +1138,8 @@ private fun PlanCanvas(
     // ---- Conversión entre píxeles, metros y 0..1 del plano
     fun meters(v: HeatGeometry.View, px: Offset) = Offset(v.mx(px.x), v.my(px.y))
     fun frac(m: Offset) = Offset(
-        m.x.coerceIn(-0.5f, widthM + 0.5f) / widthM,
-        m.y.coerceIn(-0.5f, heightM + 0.5f) / heightM,
+        m.x.coerceIn(-widthM, widthM * 2f) / widthM,
+        m.y.coerceIn(-heightM, heightM * 2f) / heightM,
     )
     fun aM(i: PlanItem) = Offset(i.x1 * widthM, i.y1 * heightM)
     fun bM(i: PlanItem) = Offset(i.x2 * widthM, i.y2 * heightM)
@@ -1223,13 +1314,19 @@ private fun PlanCanvas(
                 else Modifier.fillMaxWidth().aspectRatio(0.68f).clip(shape).border(1.dp, outline, shape),
             )
             .background(colors.background)
-            // Dos dedos: acercar, alejar y mover la vista con cualquier herramienta
-            .pointerInput(floor.id) {
+            // Dos dedos: acercar, alejar y mover la vista con cualquier herramienta.
+            // "Ajustar foto": uno o dos dedos mueven y agrandan la foto en vez de la vista.
+            .pointerInput(floor.id, adjustPhoto) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     do {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.count { it.pressed } >= 2) {
+                        if (adjustPhoto) {
+                            val sc = view(size.width.toFloat(), size.height.toFloat()).scale
+                            val p = event.calculatePan()
+                            photoTransform(p.x / sc, p.y / sc, event.calculateZoom())
+                            event.changes.forEach { it.consume() }
+                        } else if (event.changes.count { it.pressed } >= 2) {
                             zoom = (zoom * event.calculateZoom()).coerceIn(MIN_ZOOM, MAX_ZOOM)
                             pan += event.calculatePan()
                             event.changes.forEach { it.consume() }
@@ -1394,25 +1491,28 @@ private fun PlanCanvas(
             photo?.let { img ->
                 val fw = widthM * v.scale
                 val fh = heightM * v.scale
-                val k = minOf(fw / img.width, fh / img.height)
+                val k = minOf(fw / img.width, fh / img.height) * photoScale
                 val dw = (img.width * k).toInt().coerceAtLeast(1)
                 val dh = (img.height * k).toInt().coerceAtLeast(1)
-                val dx = (v.sx(0f) + (fw - dw) / 2f).toInt()
-                val dy = (v.sy(0f) + (fh - dh) / 2f).toInt()
+                val dx = (v.sx(0f) + (fw - dw) / 2f + photoDx * v.scale).toInt()
+                val dy = (v.sy(0f) + (fh - dh) / 2f + photoDy * v.scale).toInt()
                 drawImage(
                     img,
                     dstOffset = androidx.compose.ui.unit.IntOffset(dx, dy),
                     dstSize = androidx.compose.ui.unit.IntSize(dw, dh),
                     alpha = photoAlpha,
                 )
+                // Mientras se ajusta, un marco muestra el borde de la foto
+                if (adjustPhoto) {
+                    drawRect(
+                        primary,
+                        topLeft = Offset(dx.toFloat(), dy.toFloat()),
+                        size = Size(dw.toFloat(), dh.toFloat()),
+                        style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))),
+                    )
+                }
             }
-            // Contorno del piso, punteado
-            drawRect(
-                outline,
-                topLeft = Offset(v.sx(0f), v.sy(0f)),
-                size = Size(widthM * v.scale, heightM * v.scale),
-                style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 10f))),
-            )
+            // (Sin contorno punteado: el piso se ve solo con la cuadrícula)
 
             // Lo que se está moviendo se dibuja ya en su nuevo lugar
             val shown = if (preview.isEmpty()) s.items else s.items.map { preview[it.id] ?: it }
@@ -1506,7 +1606,7 @@ private fun PlanCanvas(
             verticalArrangement = Arrangement.spacedBy(5.dp),
             horizontalAlignment = Alignment.End,
         ) {
-            PlanTool.entries.forEach { t ->
+            PlanTool.entries.filter { it != PlanTool.MOVE }.forEach { t ->
                 val selected = t == tool
                 Row(verticalAlignment = Alignment.CenterVertically) {
                 // El nombre de la herramienta elegida aparece al lado de su botón
@@ -1633,7 +1733,7 @@ private fun planHint(tool: PlanTool): String = when (tool) {
     PlanTool.LABEL -> tr("Toca dentro de un ambiente para ponerle nombre: sala, cocina, dormitorio…")
     PlanTool.DEVICE -> tr("Toca donde está un equipo y elige cuál es. Si colocas el router, también se usa en el mapa de calor.")
     PlanTool.ERASE -> tr("Toca algo para borrarlo completo, o arrastra el dedo sobre una pared para borrar solo ese tramo.")
-    PlanTool.MOVE -> tr("Arrastra para mover la vista. Con dos dedos puedes acercar, alejar y mover el plano en cualquier herramienta.")
+    PlanTool.MOVE -> tr("Mueve el plano con un dedo y acerca o aleja con dos. Toca una herramienta de la derecha para dibujar; tócala otra vez para soltarla.")
 }
 
 /** El elemento del plano más cercano a un punto (0..1), si está a menos de [maxM] metros. */
@@ -1737,5 +1837,55 @@ private fun DevicePickerDialog(devices: List<Device>, placed: Set<Long>, onDismi
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Cancelar")) } },
+    )
+}
+
+/** Lista de diseños de casas: el primero gratis, los demás con Premium. */
+@Composable
+private fun TemplatePickerDialog(
+    realPremium: Boolean,
+    onPick: (com.xyntra.wifiscanner.ui.heat.PlanTemplate) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val all = remember { listOf(com.xyntra.wifiscanner.ui.heat.PlanTemplates.basic()) + com.xyntra.wifiscanner.ui.heat.PlanTemplates.premium() }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Diseños de casas")) },
+        text = {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    tr("Elige el que más se parezca a tu casa y después ajústalo: mueve paredes, puertas y ventanas."),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                all.forEach { t ->
+                    androidx.compose.material3.Card(
+                        onClick = { onPick(t) },
+                        colors = androidx.compose.material3.CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(t.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    t.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            when {
+                                t.free -> com.xyntra.wifiscanner.ui.components.Tag(tr("Gratis"), com.xyntra.wifiscanner.ui.theme.StatusColors.good)
+                                !realPremium -> ProTag()
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Cerrar")) } },
     )
 }

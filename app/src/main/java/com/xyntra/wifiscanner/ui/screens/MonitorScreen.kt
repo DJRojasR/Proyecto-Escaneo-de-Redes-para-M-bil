@@ -1,6 +1,7 @@
 package com.xyntra.wifiscanner.ui.screens
 
 import com.xyntra.wifiscanner.i18n.tr
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import android.Manifest
 import android.app.TimePickerDialog
 import android.os.Build
@@ -58,7 +59,7 @@ import kotlinx.coroutines.withContext
 
 /** Vigilancia de la red: escaneo automático, alerta de intrusos y escaneo diario (RF-24 a RF-26). */
 @Composable
-fun MonitorScreen(onBack: () -> Unit) {
+fun MonitorScreen(onBack: () -> Unit, onOpenInfra: () -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext as XyntraApp
     val isPremium = rememberIsPremium()
@@ -240,6 +241,25 @@ fun MonitorScreen(onBack: () -> Unit) {
                 },
             )
 
+            // ---------- Resumen semanal (gratis)
+            var weekly by remember { mutableStateOf(app.settings.weeklySummary) }
+            ListItem(
+                headlineContent = { Text(tr("Resumen semanal")) },
+                supportingContent = {
+                    Text(tr("Una vez por semana te contamos cuántos equipos se conectaron, si apareció alguno nuevo y cómo anduvo tu Internet."))
+                },
+                trailingContent = {
+                    Switch(
+                        checked = weekly,
+                        onCheckedChange = { on ->
+                            weekly = on
+                            app.settings.weeklySummary = on
+                            if (on) ensureNotificationPermission()
+                        },
+                    )
+                },
+            )
+
             // ---------- Pro: caídas de Internet
             var proInfo by remember { mutableStateOf(false) }
             ListItem(
@@ -274,6 +294,58 @@ fun MonitorScreen(onBack: () -> Unit) {
                     title = tr("Aviso de caídas de Internet"),
                     text = tr("XYNTRA revisa tu Internet en segundo plano y te avisa al instante cuando se cae y cuando vuelve."),
                     onDismiss = { proInfo = false },
+                )
+            }
+
+            // ---------- Pro: tus equipos de red (router, APs, repetidores)
+            SectionTitle(tr("Tus equipos de red"), Modifier.padding(start = 16.dp, top = 12.dp))
+            var infraInfo by remember { mutableStateOf(false) }
+            var infraSummary by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+            LaunchedEffect(currentKey) {
+                val key = currentKey ?: return@LaunchedEffect
+                infraSummary = withContext(Dispatchers.IO) {
+                    val ids = com.xyntra.wifiscanner.monitor.InfraWatch.watched(app)
+                    val scanId = app.repository.latestScan(key)?.id
+                    val mine = app.repository.devices(key).filter { it.id in ids }
+                    val down = mine.filter { it.lastScanId != scanId }
+                    when {
+                        mine.isEmpty() -> tr("Elige tu router, tus APs y repetidores para que te avisemos si uno se cae.") to false
+                        down.isEmpty() -> tr("Vigilas %1\$s equipos · todos funcionan", mine.size) to false
+                        down.size == 1 -> tr("🔴 \"%1\$s\" no responde", down[0].displayName) to true
+                        else -> tr("🔴 %1\$s de tus equipos de red no responden", down.size) to true
+                    }
+                }
+            }
+            ListItem(
+                modifier = Modifier.clickable { if (realPremium) onOpenInfra() else infraInfo = true },
+                headlineContent = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr("Avisarme si se cae un AP o repetidor"))
+                        if (!realPremium) {
+                            Spacer(Modifier.width(8.dp))
+                            ProTag()
+                        }
+                    }
+                },
+                supportingContent = {
+                    val (text, bad) = infraSummary
+                        ?: (tr("Vigila tu router, tus APs y repetidores: te avisamos si uno se cae o se desenchufa.") to false)
+                    Text(
+                        if (realPremium) text
+                        else tr("Vigila tu router, tus APs y repetidores: te avisamos si uno se cae o se desenchufa."),
+                        color = if (realPremium && bad) com.xyntra.wifiscanner.ui.theme.StatusColors.bad
+                        else androidx.compose.ui.graphics.Color.Unspecified,
+                    )
+                },
+                trailingContent = {
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null)
+                },
+            )
+            if (infraInfo) {
+                ProFeatureDialog(
+                    title = tr("Aviso de APs caídos"),
+                    text = tr("Si se desenchufa un AP o un repetidor de tu casa, te avisamos al momento, aunque estés en otro piso."),
+                    onDismiss = { infraInfo = false },
                 )
             }
 

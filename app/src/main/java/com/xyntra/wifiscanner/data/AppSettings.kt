@@ -101,6 +101,33 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("last_auto_scan", 0L)
         set(v) = prefs.edit().putLong("last_auto_scan", v).apply()
 
+    /**
+     * Cuándo Android dejó correr por última vez la revisión automática, aunque no escaneara
+     * (por ejemplo, porque estabas fuera de casa). Sirve para no culpar a la batería por eso.
+     */
+    /** Ya vio la bienvenida del primer uso. */
+    var welcomeDone: Boolean
+        get() = prefs.getBoolean("welcome_done", false)
+        set(v) = prefs.edit().putBoolean("welcome_done", v).apply()
+
+    /** Resumen semanal de la red (notificación). Encendido por defecto. */
+    var weeklySummary: Boolean
+        get() = prefs.getBoolean("weekly_summary", true)
+        set(v) = prefs.edit().putBoolean("weekly_summary", v).apply()
+
+    /** Registra una caída de Internet (para el resumen semanal). Guarda las últimas 50. */
+    fun addInternetDrop(at: Long) {
+        val list = (prefs.getString("internet_drops", "") ?: "").split(',').filter { it.isNotBlank() }
+        prefs.edit().putString("internet_drops", (list + at.toString()).takeLast(50).joinToString(",")).apply()
+    }
+
+    fun internetDropsSince(since: Long): Int =
+        (prefs.getString("internet_drops", "") ?: "").split(',').mapNotNull { it.toLongOrNull() }.count { it >= since }
+
+    var lastAutoRunAt: Long
+        get() = prefs.getLong("last_auto_run", 0L)
+        set(v) = prefs.edit().putLong("last_auto_run", v).apply()
+
     private fun readAppearance() = Appearance(
         color = prefs.getString("theme_color", null)
             ?.let { n -> ThemeColor.entries.firstOrNull { it.name == n } } ?: ThemeColor.BRAND,
@@ -126,7 +153,5 @@ class AppSettings(context: Context) {
         const val FREE_HISTORY_DAYS = 7
         val INTERVALS = listOf(15, 30, 60)
 
-        /** Pruebas de velocidad por día en la versión gratis. */
-        const val FREE_SPEED_TESTS_PER_DAY = 2
     }
 }

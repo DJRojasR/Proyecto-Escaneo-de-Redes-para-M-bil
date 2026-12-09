@@ -24,6 +24,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,11 +65,8 @@ import com.xyntra.wifiscanner.ui.SpeedTestState
 import com.xyntra.wifiscanner.ui.SpeedTestViewModel
 import com.xyntra.wifiscanner.ui.SpeedTestViewModel.Companion.formatMbps
 import com.xyntra.wifiscanner.ui.components.CheckList
-import com.xyntra.wifiscanner.ui.components.LockedCard
-import com.xyntra.wifiscanner.ui.components.PremiumTag
 import com.xyntra.wifiscanner.ui.components.SectionTitle
 import com.xyntra.wifiscanner.ui.components.dateTime
-import com.xyntra.wifiscanner.ui.components.rememberIsPremium
 import com.xyntra.wifiscanner.ui.theme.LocalIsDark
 import com.xyntra.wifiscanner.ui.theme.StatusColors
 import kotlin.math.cos
@@ -90,9 +89,10 @@ private fun gaugeFraction(mbps: Double): Float {
 }
 
 @Composable
-fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit) {
+fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit, startOnMobile: Boolean = false) {
     val s by vm.state.collectAsStateWithLifecycle()
-    val isPremium = rememberIsPremium()
+    // Viene del aviso "Tu Internet no responde": dejamos elegidos los datos móviles
+    androidx.compose.runtime.LaunchedEffect(startOnMobile) { if (startOnMobile) vm.setMobile(true) }
     val dark = LocalIsDark.current
     val downColor = if (dark) Color(0xFF8AB4F8) else Color(0xFF1A63D6)
     val upColor = if (dark) Color(0xFFD7AEFB) else Color(0xFF8E24AA)
@@ -106,6 +106,38 @@ fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit) {
                 tr("Mide la velocidad real de tu Internet: cuánto bajas (videos, descargas), cuánto subes (videollamadas, fotos) y cuánto tarda en responder (juegos)."),
                 style = MaterialTheme.typography.bodyMedium,
             )
+
+            // ---------- El WiFi no tiene Internet: ofrecer medir los datos móviles
+            if (s.wifiNoInternet && !s.mobile && !s.running) {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr("Tu WiFi no tiene Internet ahora mismo"), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            tr("Mientras se arregla, mira qué tan rápido van tus datos móviles para saber si te sirven."),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(onClick = { vm.setMobile(true); vm.requestStart() }) { Text(tr("Medir mis datos móviles")) }
+                    }
+                }
+            }
+
+            // ---------- Qué medir: WiFi o datos móviles
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.FilterChip(
+                    selected = !s.mobile,
+                    onClick = { vm.setMobile(false) },
+                    enabled = !s.running,
+                    label = { Text(tr("WiFi")) },
+                    leadingIcon = { Icon(Icons.Outlined.Wifi, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+                androidx.compose.material3.FilterChip(
+                    selected = s.mobile,
+                    onClick = { vm.setMobile(true) },
+                    enabled = !s.running,
+                    label = { Text(tr("Datos móviles")) },
+                    leadingIcon = { Icon(Icons.Outlined.SignalCellularAlt, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                )
+            }
 
             // ---------- Velocímetro
             val needleColor = when (s.phase) {
@@ -141,6 +173,12 @@ fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit) {
                 }
             }
             s.error?.let { Text(it, color = StatusColors.bad, style = MaterialTheme.typography.bodyMedium) }
+            // Falló por WiFi: sugerir probar con los datos móviles
+            if (s.phase == SpeedPhase.ERROR && !s.mobile) {
+                OutlinedButton(onClick = { vm.setMobile(true); vm.requestStart() }, modifier = Modifier.fillMaxWidth()) {
+                    Text(tr("Probar con mis datos móviles"))
+                }
+            }
 
             // ---------- Resultados
             if (s.downloadMbps != null || s.uploadMbps != null || s.running) {
@@ -153,6 +191,7 @@ fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit) {
 
             if (s.phase == SpeedPhase.DONE) {
                 Explanation(s)
+                com.xyntra.wifiscanner.ads.NativeAdCard()
             }
 
             // ---------- Pasos en vivo
@@ -165,32 +204,13 @@ fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit) {
                 }
             }
 
-            // ---------- Historial (Premium)
+            // ---------- Historial (gratis para todos)
             if (s.history.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle(tr("Historial de pruebas"))
-                    if (!isPremium) {
-                        Spacer(Modifier.width(8.dp))
-                        PremiumTag()
-                    }
-                }
-                if (isPremium) {
-                    HistoryChart(s.history.take(20).reversed(), downColor, upColor)
-                    s.history.take(30).forEach { HistoryRow(it, downColor, upColor) }
-                } else {
-                    s.history.take(1).forEach { HistoryRow(it, downColor, upColor) }
-                    LockedCard(
-                        tr("Historial de velocidad"),
-                        tr("Guarda todas tus pruebas y mira en un gráfico si tu Internet va más lento a ciertas horas."),
-                    )
-                }
+                SectionTitle(tr("Historial de pruebas"))
+                HistoryChart(s.history.take(20).reversed(), downColor, upColor)
+                s.history.take(30).forEach { HistoryRow(it, downColor, upColor) }
             }
 
-            Text(
-                tr("Las pruebas usan los servidores abiertos de M-Lab (measurementlab.net). Cada prueba usa datos: con Internet rápido puede gastar más de 100 MB."),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 
@@ -210,10 +230,11 @@ fun SpeedTestScreen(vm: SpeedTestViewModel, onBack: () -> Unit) {
     if (s.askCellular) {
         AlertDialog(
             onDismissRequest = vm::dismissDialogs,
-            title = { Text(tr("Estás usando datos móviles")) },
+            title = { Text(if (s.mobile) tr("Medir tus datos móviles") else tr("Estás usando datos móviles")) },
             text = {
                 Text(
-                    tr("La prueba puede gastar varios cientos de MB de tu plan de datos. Te recomendamos conectarte a un WiFi primero."),
+                    if (s.mobile) tr("La prueba usa tus datos móviles: según tu velocidad puede gastar entre 20 y 200 MB de tu plan.")
+                    else tr("La prueba puede gastar varios cientos de MB de tu plan de datos. Te recomendamos conectarte a un WiFi primero."),
                 )
             },
             confirmButton = { TextButton(onClick = vm::confirmCellular) { Text(tr("Medir igual")) } },
@@ -297,11 +318,43 @@ private fun ResultTile(icon: ImageVector, label: String, value: String?, unit: S
 @Composable
 private fun Explanation(s: SpeedTestState) {
     if (s.downloadMbps == null) return
+    if (s.measuredOnMobile) {
+        MobileExplanation(s)
+        return
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(tr("Consejo"), style = MaterialTheme.typography.titleSmall)
             Text(
                 tr("Para medir la velocidad real de tu Internet, haz la prueba cerca del router. Lejos del router verás menos velocidad por la señal WiFi, no por tu proveedor."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+/** Qué significa la velocidad de los datos móviles, comparada con la del WiFi. */
+@Composable
+private fun MobileExplanation(s: SpeedTestState) {
+    val down = s.downloadMbps ?: return
+    val verdict = when {
+        down >= 25 -> tr("Tus datos van muy bien: sirven para videos en HD, videollamadas y trabajar.")
+        down >= 8 -> tr("Tus datos van bien: sirven para videollamadas, redes sociales y videos.")
+        down >= 2 -> tr("Tus datos van lentos: sirven para mensajes y llamadas, pero los videos se cortarán.")
+        else -> tr("Tus datos van muy lentos ahora: apenas para mensajes de texto.")
+    }
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(tr("Tus datos móviles"), style = MaterialTheme.typography.titleSmall)
+            Text(verdict, style = MaterialTheme.typography.bodySmall)
+            s.lastWifiDown?.let { wifi ->
+                Text(
+                    tr("Tu WiFi midió %1\$s Mbps la última vez.", formatMbps(wifi)),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Text(
+                tr("La velocidad de los datos depende de la señal: cerca de una ventana o al aire libre suele ser mayor."),
                 style = MaterialTheme.typography.bodySmall,
             )
         }
@@ -341,7 +394,10 @@ private fun HistoryRow(t: SpeedTestRecord, downColor: Color, upColor: Color) {
     Column {
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(dateTime(t.at), style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (t.networkKey == SpeedTestViewModel.MOBILE_KEY) tr("%1\$s · Datos móviles", dateTime(t.at)) else dateTime(t.at),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
                 t.server?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             Text("↓ ${formatMbps(t.downloadMbps)}", color = downColor, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)

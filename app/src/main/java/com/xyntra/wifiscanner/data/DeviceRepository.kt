@@ -246,6 +246,18 @@ private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db"
  * (aparecer, desaparecer, cambiar de IP). Todas las funciones son bloqueantes:
  * llámalas desde Dispatchers.IO.
  */
+/** Una IP reutilizada dentro de este tiempo con otro nombre se toma como el mismo equipo. */
+private const val SAME_IP_WINDOW_MS = 48L * 60 * 60 * 1000
+
+/** Equipos no vistos en este tiempo se muestran aparte, en "Antiguos". */
+const val OLD_DEVICE_MS = 7L * 24 * 60 * 60 * 1000
+
+/**
+ * Equipos sin nombre puesto por ti y sin "Es mío" que no se ven hace este tiempo se borran:
+ * suelen ser celulares que cambiaron de nombre e IP, o visitas que no volvieron.
+ */
+private const val PURGE_DEVICE_MS = 30L * 24 * 60 * 60 * 1000
+
 /** Ancho de un piso nuevo del plano / mapa de calor, en metros. */
 const val DEFAULT_FLOOR_WIDTH_M = 20f
 
@@ -452,6 +464,18 @@ class DeviceRepository(context: Context) {
             put("ports_scanned_at", at)
             put("auto_type", type.name)
         }, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Borra los equipos olvidados (ver [PURGE_DEVICE_MS]); nunca los que nombraste o marcaste como tuyos. */
+    private fun purgeOldDevices(database: SQLiteDatabase, networkKey: String, now: Long) {
+        val where = "network_key = ? AND last_seen < ? AND trusted = 0 AND is_self = 0 AND is_gateway = 0 " +
+            "AND (alias IS NULL OR alias = '')"
+        val args = arrayOf(networkKey, (now - PURGE_DEVICE_MS).toString())
+        val sub = "SELECT id FROM devices WHERE $where"
+        database.execSQL("DELETE FROM events WHERE device_id IN ($sub)", args)
+        database.execSQL("DELETE FROM scan_devices WHERE device_id IN ($sub)", args)
+        database.execSQL("DELETE FROM alert_rules WHERE device_id IN ($sub)", args)
+        database.delete("devices", where, args)
     }
 
     fun deleteDevice(id: Long) {
@@ -799,6 +823,9 @@ class DeviceRepository(context: Context) {
             val presence = ArrayList<Pair<Long, String>>()
             val newDevices = ArrayList<Device>()
 
+            // Nombres que respondieron en este escaneo (para saber si un nombre "viejo" sigue presente)
+            val currentKeys = hosts.mapNotNull { if (it.isSelf) SELF_KEY else it.nameKey() }.toSet()
+
             for (h in hosts) {
                 val key = when {
                     h.isSelf -> SELF_KEY
@@ -808,6 +835,13 @@ class DeviceRepository(context: Context) {
                     ?: existing.firstOrNull {
                         it.ip == h.ip && it.id !in matched &&
                             (it.nameKey == null || key == null || it.nameKey == key)
+                    }
+                    // Mismo equipo con otro nombre: Android cambia su nombre de red cada cierto
+                    // tiempo (Android_XXXX). Si en la misma IP había un equipo visto hace poco y su
+                    // nombre anterior ya no responde, es el mismo: se actualiza en vez de duplicarlo.
+                    ?: existing.firstOrNull {
+                        it.ip == h.ip && it.id !in matched && !it.isSelf &&
+                            it.nameKey !in currentKeys && now - it.lastSeen < SAME_IP_WINDOW_MS
                     }
 
                 val name = if (h.isSelf) selfModel else h.bestName()
@@ -896,6 +930,7 @@ class DeviceRepository(context: Context) {
             }
             database.update("scans", ContentValues().apply { put("new_count", newDevices.size) },
                 "id = ?", arrayOf(scanId.toString()))
+            purgeOldDevices(database, networkKey, now)
             database.setTransactionSuccessful()
             return ScanSummary(scanId, hosts.size, newDevices, firstScan)
         } finally {

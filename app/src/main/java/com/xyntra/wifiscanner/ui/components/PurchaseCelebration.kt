@@ -222,7 +222,8 @@ fun PurchaseCelebration(source: PremiumSource, onContinue: () -> Unit) {
             // Lo más importante que se desbloquea, uno debajo del otro
             val benefits = listOf(
                 tr("Sin anuncios"), tr("Mapa de red en vivo"),
-                tr("Foto en el plano de tu casa"), tr("Aviso de caídas de Internet"),
+                tr("Diseños de casas listos"), tr("Aviso de caídas de Internet"),
+                tr("Aviso de APs caídos"),
                 tr("Mapa de calor WiFi"), tr("Historial completo"),
             )
             Column(

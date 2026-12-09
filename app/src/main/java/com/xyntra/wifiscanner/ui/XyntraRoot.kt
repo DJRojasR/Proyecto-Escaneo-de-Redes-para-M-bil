@@ -133,7 +133,7 @@ object RouteWhitelist {
 
     fun isAllowed(route: String?): Boolean {
         if (route == null || route.length > MAX_LENGTH) return false
-        return route == "red" || route == "dispositivos" || route == "premium" || devicePattern.matches(route)
+        return route == "red" || route == "dispositivos" || route == "equipos_red" || route == "velocidad_datos" || route == "premium" || devicePattern.matches(route)
     }
 }
 
@@ -202,6 +202,7 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     // ---------- Anuncios: mini banner (solo en Inicio, Dispositivos e Historial) y aviso discreto de Premium
     val adsReady by app.ads.ready.collectAsStateWithLifecycle()
     val premiumState by app.premium.state.collectAsStateWithLifecycle()
+    @Suppress("UNUSED_VARIABLE")
     val showBanner = showBar && adsReady && !premiumState.isPremium && app.ads.bannerAllowed(route)
     val rootSnackbar = remember { SnackbarHostState() }
     val premiumHint by app.ads.premiumHint.collectAsStateWithLifecycle()
@@ -231,15 +232,8 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
             if (showBar) {
                 Column {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                    if (showBanner) {
-                        // Mini banner sobre la barra, con un pequeño margen para que nadie
-                        // lo toque sin querer al cambiar de pestaña.
-                        Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainerLow)) {
-                            AdBanner(Modifier.padding(top = 4.dp))
-                            Spacer(Modifier.height(6.dp))
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                        }
-                    }
+                    // El banner ya no va aquí: AdMob desaconseja pegarlo a la barra de navegación
+                    // (clics sin querer). Ahora es una tarjeta dentro de la lista de Inicio.
                     NavigationBar(
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                         tonalElevation = 0.dp,
@@ -300,6 +294,19 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                     onOpenDevices = { openTab("dispositivos") },
                     onSettings = { nav.navigate("ajustes") },
                     onMonitor = { nav.navigate("vigilancia") { launchSingleTop = true } },
+                    onIntruder = { id -> nav.navigate("desconocido?id=${id ?: -1L}") },
+                )
+            }
+            // "Encontré un desconocido: ¿y ahora?" (gratis)
+            composable(
+                "desconocido?id={id}",
+                arguments = listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }),
+            ) { entry ->
+                com.xyntra.wifiscanner.ui.screens.IntruderGuideScreen(
+                    vm = mainVm,
+                    deviceId = entry.arguments?.getLong("id")?.takeIf { it > 0 },
+                    onCheckSecurity = { openFreeTool("seguridad") },
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable("dispositivos") {
@@ -343,7 +350,7 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                         onIpManager = { openFreeTool("ips") },
                         onNetworkMap = { openPremiumTool("mapa_red") },
                         onPlan = { openPremiumTool("plano") },
-                        onChannels = { openFreeTool("canales") },
+                        onChannels = { openPremiumTool("canales") },
                     )
                 )
             }
@@ -369,7 +376,10 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                 PremiumScreen(premium = app.premium, activity = activity, onBack = { nav.popBackStack() })
             }
             composable("vigilancia") {
-                MonitorScreen(onBack = { nav.popBackStack() })
+                MonitorScreen(
+                    onBack = { nav.popBackStack() },
+                    onOpenInfra = { nav.navigate("equipos_red") { launchSingleTop = true } },
+                )
             }
             // Revisión de tu red (Premium): seguridad + diagnóstico de conexión en una sola herramienta
             composable("seguridad") {
@@ -436,6 +446,10 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
             composable("velocidad") {
                 SpeedTestScreen(vm = viewModel(), onBack = { nav.popBackStack() })
             }
+            // Desde el aviso "Tu Internet no responde": la prueba con los datos móviles ya elegidos
+            composable("velocidad_datos") {
+                SpeedTestScreen(vm = viewModel(), onBack = { nav.popBackStack() }, startOnMobile = true)
+            }
             composable("exportar") {
                 ExportScreen(vm = viewModel(), onBack = { nav.popBackStack() })
             }
@@ -449,6 +463,7 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                         nav.popBackStack()
                     },
                     onChanged = { mainVm.refreshNetwork() },
+                    onUnknown = { id -> nav.navigate("desconocido?id=$id") },
                 )
             }
             composable(
@@ -462,8 +477,22 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
                     onBack = { nav.popBackStack() },
                 )
             }
+            // Mis equipos de red: se abre desde Vigilancia (y desde sus avisos)
+            composable("equipos_red") {
+                com.xyntra.wifiscanner.ui.screens.InfraScreen(
+                    vm = viewModel(),
+                    mainVm = mainVm,
+                    onOpenDevice = { id -> nav.navigate("dispositivo/$id") },
+                    onOpenMonitor = {
+                        if (!nav.popBackStack("vigilancia", inclusive = false)) nav.navigate("vigilancia")
+                    },
+                    onBack = { nav.popBackStack() },
+                )
+            }
             composable("canales") {
-                WifiAnalyzerScreen(vm = viewModel(), onBack = { nav.popBackStack() })
+                PremiumToolEntry {
+                    WifiAnalyzerScreen(vm = viewModel(), onBack = { nav.popBackStack() })
+                }
             }
             composable("wifi_qr") {
                 WifiQrScreen(onBack = { nav.popBackStack() })
@@ -491,6 +520,17 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     }
     }
     AppSplash(visible = showSplash)
+
+    // Bienvenida del primer uso (si ya tenía la vigilancia encendida, no hace falta)
+    var showWelcome by remember {
+        mutableStateOf(!app.settings.welcomeDone && !app.settings.monitor.value.autoEnabled)
+    }
+    if (!showSplash && showWelcome) {
+        com.xyntra.wifiscanner.ui.screens.WelcomeFlow(onDone = {
+            app.settings.welcomeDone = true
+            showWelcome = false
+        })
+    }
 
     // "Pago confirmado": solo tras una compra nueva confirmada por Google Play
     val celebrate by app.premium.celebrate.collectAsStateWithLifecycle()

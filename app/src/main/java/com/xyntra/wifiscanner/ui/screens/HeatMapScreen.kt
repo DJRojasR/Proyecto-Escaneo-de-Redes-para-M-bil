@@ -133,6 +133,16 @@ fun HeatMapScreen(vm: HeatMapViewModel, onOpenAr: (floorId: Long, x: Float, y: F
     val isPremium = rememberIsPremium()
     var menuOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<HeatDialog?>(null) }
+    // La cámara (realidad aumentada) es Pro: solo con Premium pagado
+    val realPremium = com.xyntra.wifiscanner.ui.components.rememberIsRealPremium()
+    var arPro by remember { mutableStateOf(false) }
+    if (arPro) {
+        com.xyntra.wifiscanner.ui.components.ProFeatureDialog(
+            title = tr("Recorrer con la cámara"),
+            text = tr("Camina por tu casa con la cámara y XYNTRA dibuja la señal sola, punto por punto, con realidad aumentada. Es la forma más precisa de encontrar las zonas sin señal."),
+            onDismiss = { arPro = false },
+        )
+    }
     var full by remember { mutableStateOf(false) }
     var confirmWalk by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -238,7 +248,11 @@ fun HeatMapScreen(vm: HeatMapViewModel, onOpenAr: (floorId: Long, x: Float, y: F
                 s.walking -> WalkingCard(s, onStop = vm::stopWalk)
                 else -> StartButtons(
                     s,
-                    onAr = { s.selectedFloorId?.let { id -> onOpenAr(id, s.cursorX ?: 0.5f, s.cursorY ?: 0.5f) } },
+                    arLocked = !realPremium,
+                    onAr = {
+                        if (!realPremium) arPro = true
+                        else s.selectedFloorId?.let { id -> onOpenAr(id, s.cursorX ?: 0.5f, s.cursorY ?: 0.5f) }
+                    },
                     onWalk = { confirmWalk = true },
                     onMeasure = vm::measureHere,
                 )
@@ -550,6 +564,11 @@ private fun HeatPlan(
         val cy = s.cursorY
         if (cx != null && cy != null) add(cx * widthM to cy * heightM)
         meters.forEach { add(it.x to it.y) }
+        // Las paredes del plano también deben verse completas, aunque salgan del piso
+        s.planItems.forEach {
+            add(it.x1 * widthM to it.y1 * heightM)
+            add(it.x2 * widthM to it.y2 * heightM)
+        }
     }
     val bounds = HeatGeometry.bounds(widthM, cells, extra)
 
@@ -982,7 +1001,7 @@ private fun ConfirmDialog(title: String, text: String, onDismiss: () -> Unit, on
 }
 
 @Composable
-private fun StartButtons(s: HeatMapState, onAr: () -> Unit, onWalk: () -> Unit, onMeasure: () -> Unit) {
+private fun StartButtons(s: HeatMapState, arLocked: Boolean, onAr: () -> Unit, onWalk: () -> Unit, onMeasure: () -> Unit) {
     // El recorrido puede empezar sin elegir punto (empieza en el centro del plano);
     // medir un solo punto sí necesita saber dónde estás.
     val ready = true
@@ -994,6 +1013,10 @@ private fun StartButtons(s: HeatMapState, onAr: () -> Unit, onWalk: () -> Unit, 
                 Icon(Icons.Outlined.ViewInAr, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text(tr("Recorrer con la cámara (realidad aumentada)"))
+                if (arLocked) {
+                    Spacer(Modifier.width(8.dp))
+                    com.xyntra.wifiscanner.ui.components.ProTag()
+                }
             }
             OutlinedButton(onClick = onWalk, enabled = ready, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.AutoMirrored.Outlined.DirectionsWalk, contentDescription = null)

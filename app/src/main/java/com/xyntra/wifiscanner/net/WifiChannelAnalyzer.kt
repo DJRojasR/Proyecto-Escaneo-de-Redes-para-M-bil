@@ -240,7 +240,9 @@ object WifiChannelAnalyzer {
         }
 
         val networks = raw
-            .filter { nowUs - it.timestamp < 120_000_000L } // descartamos lo de hace más de 2 minutos
+            // Con búsqueda nueva, solo lo de los últimos 2 minutos. Si Android no dejó buscar
+            // (límite de búsquedas), usamos la última búsqueda aunque sea de hace un rato.
+            .filter { nowUs - it.timestamp < (if (started) 120_000_000L else 1_800_000_000L) }
             .mapNotNull { r ->
                 val band = bandOf(r.frequency) ?: return@mapNotNull null
                 val width = widthOf(r)
@@ -262,6 +264,10 @@ object WifiChannelAnalyzer {
             }
             .sortedByDescending { it.level }
             .let { assignRoles(it, myBssid, mySsid) }
+
+        // Si esta vez Android no devolvió nada (pasa cuando limita las búsquedas), mostramos
+        // el último resultado bueno en vez de una pantalla vacía.
+        if (networks.isEmpty()) lastGood?.let { return@withContext it.copy(throttled = true) }
 
         val my = networks.firstOrNull { it.bssid == myBssid }
             ?: conn?.frequency?.takeIf { it > 0 && myBssid != null }?.let { f ->
@@ -290,8 +296,12 @@ object WifiChannelAnalyzer {
                 networks.any { it.band == Band.GHZ_5 && it.ssid == mySsid },
             throttled = !started,
             scannedAt = System.currentTimeMillis(),
-        )
+        ).also { if (networks.isNotEmpty()) lastGood = it }
     }
+
+    /** Último resultado con redes, para no mostrar la pantalla vacía cuando Android limita las búsquedas. */
+    @Volatile
+    private var lastGood: Result? = null
 
     private fun advise(networks: List<Network>, band: Band, my: Network?, candidates: List<ChannelLoad>): Advice {
         if (my == null || my.band != band) return Advice(AdviceKind.NOT_CONNECTED)

@@ -71,16 +71,33 @@ de anuncios (verifícala en <https://developers.google.com/admob/android/privacy
 
 ### Permisos
 
-Ninguno es "peligroso" ni requiere declaración especial: `INTERNET`, `ACCESS_NETWORK_STATE`,
-`ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`. La app **no pide ubicación** (por eso no muestra el nombre
-del WiFi; leer el SSID exige permiso de ubicación en Android, y eso complica la revisión de Play).
+*(Actualizado el 8 de diciembre de 2026, versión 1.3.1.)*
+
+| Permiso | Para qué | ¿Sale del teléfono? |
+|---|---|---|
+| `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Escanear la red local | No |
+| `CHANGE_NETWORK_STATE` | Medir la velocidad de los datos móviles aunque el WiFi siga conectado | No (permiso normal, sin aviso al usuario) |
+| `ACCESS_FINE_LOCATION` / `ACCESS_COARSE_LOCATION` | Android exige ubicación para leer el nombre del WiFi y las redes cercanas (analizador de canales). Se pide solo en contexto. | **No**: no se guarda ni se envía la ubicación |
+| `POST_NOTIFICATIONS` | Avisos de la Vigilancia | No |
+| `CAMERA` | Mapa de calor con realidad aumentada (ARCore) | No |
+
+**En el formulario "Seguridad de los datos":**
+- Ubicación precisa: la app la usa solo dentro del teléfono (para el nombre del WiFi) y no la transmite, así que
+  no se declara como recopilada. La ubicación aproximada sí se declara, por el SDK de AdMob (tabla de arriba).
+- Prueba de velocidad: M-Lab recibe la **IP pública** del usuario y publica el resultado como datos abiertos,
+  solo después de que el usuario acepta. Declararlo como dato *compartido*, para *funcionalidad de la app*,
+  y *opcional*.
+- Compras: las gestiona Google Play Billing; XYNTRA no guarda datos de pago.
+- Revisa estas respuestas con la guía oficial antes de enviarlas: <https://support.google.com/googleplay/android-developer/answer/10787469>.
 
 ## 4. Ficha de Play Store (borrador)
 
-**Nombre (máx. 30):** `XYNTRA – Smart WiFi Scanner`
+**Nombre (máx. 30):** `XYNTRA: Quién usa mi WiFi` (25). En inglés: `XYNTRA: Who's on my WiFi`.
 
 **Descripción breve (máx. 80):**
-`Mira quién está en tu WiFi y entiende tu red. Escaneos ilimitados y rápidos.`
+`Mira quién usa tu WiFi y te avisamos si se conecta alguien. Gratis.` (67)
+
+> La descripción completa vigente está en `docs/play/descripcion_completa.txt` (actualizada el 8/12/2026).
 
 **Descripción completa:**
 

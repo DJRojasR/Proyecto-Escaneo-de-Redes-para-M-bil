@@ -28,14 +28,18 @@ object BatteryGuard {
         /** Debería haber corrido un escaneo hace rato y no corrió (Xiaomi, Huawei…). */
         val staleScan: Boolean,
     ) {
-        val isBlocking: Boolean get() = optimized || backgroundRestricted || staleScan
+        /**
+         * Solo avisamos si de verdad se frena: con la optimización normal de Android la
+         * vigilancia igual corre (con algo de retraso), así que eso solo no es motivo.
+         */
+        val isBlocking: Boolean get() = backgroundRestricted || staleScan
     }
 
     /**
      * Devuelve el estado solo si la vigilancia automática está activada y algo la
      * estaría frenando; null si está todo bien o la vigilancia está apagada.
      */
-    fun check(context: Context, monitor: MonitorSettings, lastAutoScanAt: Long): Status? {
+    fun check(context: Context, monitor: MonitorSettings, lastAutoRunAt: Long): Status? {
         if (!monitor.autoEnabled) return null
         val pm = context.getSystemService(PowerManager::class.java)
         val optimized = pm != null && !pm.isIgnoringBatteryOptimizations(context.packageName)
@@ -48,8 +52,8 @@ object BatteryGuard {
         // algo lo está matando (aunque Android no lo reporte). Damos margen al arranque:
         // solo avisamos si ya hubo al menos un escaneo automático alguna vez.
         val expectedMs = monitor.intervalMinutes.coerceAtLeast(15) * 60_000L
-        val staleScan = lastAutoScanAt > 0L &&
-            System.currentTimeMillis() - lastAutoScanAt > maxOf(expectedMs * 3, 3 * 60 * 60_000L)
+        val staleScan = lastAutoRunAt > 0L &&
+            System.currentTimeMillis() - lastAutoRunAt > maxOf(expectedMs * 3, 3 * 60 * 60_000L)
 
         val status = Status(optimized, backgroundRestricted, staleScan)
         return status.takeIf { it.isBlocking }
@@ -70,7 +74,10 @@ object BatteryGuard {
     }
 
     /** Pasos propios de cada marca, porque cada una esconde el ajuste en otro lado. */
-    fun brandSteps(): String = when (Build.MANUFACTURER.lowercase()) {
+    fun brandSteps(): String = brandOnly() + "\n\n" +
+        tr("Ojo: si tu teléfono pregunta \"Optimización de batería: Permitir / No permitir\", elige \"No permitir\". Suena al revés, pero \"Permitir\" significa dejar que Android la frene.")
+
+    private fun brandOnly(): String = when (Build.MANUFACTURER.lowercase()) {
         "xiaomi", "redmi", "poco" ->
             tr("En tu teléfono (Xiaomi/Redmi): entra en Ajustes de la app, toca \"Ahorro de batería\" y elige \"Sin restricciones\". En \"Inicio automático\", actívalo también.")
         "huawei", "honor" ->

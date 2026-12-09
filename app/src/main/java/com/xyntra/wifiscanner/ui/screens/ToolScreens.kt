@@ -149,7 +149,7 @@ fun ToolsScreen(a: ToolsActions) {
             // "Analizar una IP" y "Seguridad de tu WiFi" ahora están en Inicio
             ToolSection(
                 title = tr("Herramientas gratis"),
-                subtitle = if (isPremium) tr("Con Premium se abren sin anuncios.") else null,
+                subtitle = null,
                 icon = Icons.Outlined.LockOpen,
                 color = MaterialTheme.colorScheme.primary,
             )
@@ -162,11 +162,6 @@ fun ToolsScreen(a: ToolsActions) {
                 Icons.Outlined.Security, tr("Revisión de tu red"),
                 tr("Un solo análisis: puntaje de seguridad, equipos riesgosos y por qué tu Internet va lento (WiFi, router, proveedor o DNS)."),
                 a.onSecurity,
-            )
-            ToolCard(
-                Icons.Outlined.SettingsInputAntenna, tr("Analizador de canales WiFi"),
-                tr("Mira las redes de tus vecinos, en qué canal está cada una y cuál le conviene a tu router."),
-                a.onChannels,
             )
             ToolCard(
                 Icons.Outlined.QrCode2, tr("Compartir tu WiFi"),
@@ -200,6 +195,11 @@ fun ToolsScreen(a: ToolsActions) {
                 Icons.Outlined.Architecture, tr("Plano de tu casa"),
                 tr("Dibuja paredes y ambientes, coloca el router y tus equipos, y mira la señal sobre tu plano."),
                 a.onPlan, premium = !isPremium,
+            )
+            ToolCard(
+                Icons.Outlined.SettingsInputAntenna, tr("Analizador de canales WiFi"),
+                tr("Mira las redes de tus vecinos, en qué canal está cada una y cuál le conviene a tu router."),
+                a.onChannels, premium = !isPremium,
             )
             ToolCard(
                 Icons.AutoMirrored.Outlined.ShowChart, tr("Monitor de latencia"),

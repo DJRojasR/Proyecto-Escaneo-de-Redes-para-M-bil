@@ -117,7 +117,7 @@ import kotlinx.coroutines.launch
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () -> Unit) {
+fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () -> Unit, onUnknown: (Long) -> Unit = {}) {
     val s by vm.state.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf(false) }
     var choosingType by remember { mutableStateOf(false) }
@@ -224,7 +224,7 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
                 }
                 Text(
                     if (d.type == DeviceType.UNKNOWN && d.trusted)
-                        tr("Ya lo marcaste como conocido. No pudimos saber qué tipo de equipo es: toca \"Tipo sin identificar\" y elige si es un celular, una laptop, una TV… para que tenga el ícono correcto.")
+                        tr("Ya lo marcaste como conocido. No pudimos saber qué tipo de equipo es: toca \"Equipo sin nombre\" y elige si es un celular, una laptop, una TV… para que tenga el ícono correcto.")
                     else d.type.description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -233,6 +233,12 @@ fun DeviceDetailScreen(vm: DeviceViewModel, onBack: () -> Unit, onChanged: () ->
                 if (d.alias == null && !d.isSelf) {
                     TextButton(onClick = { renaming = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) {
                         Text(tr("Ponle un nombre (ej. \"Celular de mamá\")"))
+                    }
+                }
+                // Sin revisar: ayudarle a decidir qué hacer si no lo reconoce
+                if (!d.trusted && !d.isSelf && !d.isGateway) {
+                    TextButton(onClick = { onUnknown(d.id) }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 0.dp)) {
+                        Text(tr("¿No lo reconoces? Qué hacer"))
                     }
                 }
 

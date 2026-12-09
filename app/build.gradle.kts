@@ -22,12 +22,16 @@ val testAdmobAppId = "ca-app-pub-3940256099942544~3347511713"
 val testInterstitialId = "ca-app-pub-3940256099942544/1033173712"
 val testBannerId = "ca-app-pub-3940256099942544/9214589741"
 val testRewardedId = "ca-app-pub-3940256099942544/5224354917"
+val testNativeId = "ca-app-pub-3940256099942544/2247696110"
 val realAdmobAppId = providers.gradleProperty("ADMOB_APP_ID").getOrElse(testAdmobAppId)
 val realInterstitialId = providers.gradleProperty("ADMOB_INTERSTITIAL_ID").getOrElse(testInterstitialId)
 val realBannerId = providers.gradleProperty("ADMOB_BANNER_ID").getOrElse(testBannerId)
 // Video con recompensa (herramientas Premium). Si falta en gradle.properties, en la versión de Play
 // no se usa video: se muestra el anuncio de pantalla completa de siempre.
 val realRewardedId = providers.gradleProperty("ADMOB_REWARDED_ID").getOrElse("")
+// Anuncio nativo (tarjeta debajo de los resultados). Si falta en gradle.properties, en la versión
+// de Play simplemente no se muestra.
+val realNativeId = providers.gradleProperty("ADMOB_NATIVE_ID").getOrElse("")
 val privacyUrl = providers.gradleProperty("PRIVACY_POLICY_URL").getOrElse("https://example.com/privacidad")
 // Huella (PBKDF2) del código de revisión para Google Play. Vacío = la opción "¿Tienes un código?" no aparece.
 // Se lee de secrets.properties (no se sube a GitHub).
@@ -55,6 +59,7 @@ android {
         buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$testInterstitialId\"")
         buildConfigField("String", "BANNER_AD_UNIT", "\"$testBannerId\"")
         buildConfigField("String", "REWARDED_AD_UNIT", "\"$testRewardedId\"")
+        buildConfigField("String", "NATIVE_AD_UNIT", "\"$testNativeId\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"$privacyUrl\"")
         buildConfigField("String", "REVIEW_CODE_HASH", "\"$reviewCodeHash\"")
     }
@@ -86,6 +91,7 @@ android {
             buildConfigField("String", "INTERSTITIAL_AD_UNIT", "\"$realInterstitialId\"")
             buildConfigField("String", "BANNER_AD_UNIT", "\"$realBannerId\"")
             buildConfigField("String", "REWARDED_AD_UNIT", "\"$realRewardedId\"")
+            buildConfigField("String", "NATIVE_AD_UNIT", "\"$realNativeId\"")
             if (hasReleaseKey) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -133,6 +139,8 @@ dependencies {
     implementation(libs.ump)
     implementation(libs.billing)
     implementation(libs.androidx.work.runtime.ktx)
+    // Ventanita de calificación de Google Play dentro de la app
+    implementation(libs.play.review)
     implementation(libs.okhttp)
     // Realidad aumentada para el mapa de calor (opcional: si el teléfono no la soporta, se usa el modo caminata)
     implementation(libs.arcore)

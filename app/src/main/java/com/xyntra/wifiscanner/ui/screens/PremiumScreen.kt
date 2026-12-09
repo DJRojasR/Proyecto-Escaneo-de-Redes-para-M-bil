@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -87,14 +88,14 @@ private data class Benefit(val icon: ImageVector, val title: String, val text: S
 private val benefits = listOf(
     Benefit(Icons.Outlined.Block, tr("Sin anuncios"), tr("Escanea todas las veces que quieras sin interrupciones.")),
     Benefit(Icons.Outlined.Bolt, tr("Herramientas sin anuncios"), tr("Prueba de velocidad, diagnóstico y las demás herramientas se abren al instante.")),
-    Benefit(Icons.Outlined.Speed, tr("Historial de velocidad"), tr("Guarda todas tus pruebas de velocidad con un gráfico para ver cómo cambia tu Internet.")),
     Benefit(Icons.Outlined.AccountTree, tr("Mapa de red en vivo"), tr("Se actualiza solo y te marca en rojo al instante cualquier equipo desconocido que se conecte.")),
-    Benefit(Icons.Outlined.Architecture, tr("Foto en el plano de tu casa"), tr("Sube una foto o imagen del plano de tu casa y calca las paredes encima en segundos.")),
+    Benefit(Icons.Outlined.Architecture, tr("Diseños de casas listos"), tr("Monoambiente, departamentos de 1 y 3 dormitorios, casa con patio y oficina, listos para usar en el plano.")),
     Benefit(Icons.Outlined.Wifi, tr("Aviso de caídas de Internet"), tr("Te avisamos cuando tu Internet se cae y cuando vuelve, aunque no abras la app.")),
     Benefit(Icons.Outlined.History, tr("Historial completo"), tr("Todo el historial, no solo 7 días, y la línea de tiempo de cada equipo.")),
+    Benefit(Icons.Outlined.Router, tr("Aviso de APs caídos"), tr("Si se desenchufa un AP o un repetidor de tu casa, te avisamos al momento, aunque estés en otro piso.")),
+    Benefit(Icons.Outlined.Wifi, tr("Analizador de canales WiFi"), tr("Descubre qué canal está más libre en tu zona y haz que tu WiFi vaya más rápido.")),
     Benefit(Icons.AutoMirrored.Outlined.ShowChart, tr("Monitor de latencia"), tr("Gráfico en vivo para saber si la culpa es del WiFi o del proveedor.")),
     Benefit(Icons.Outlined.Map, tr("Mapa de calor WiFi"), tr("Mide la señal en cada habitación y cada piso, y encuentra las zonas muertas.")),
-    Benefit(Icons.Outlined.Wifi, tr("Varias redes"), tr("Casa, trabajo, casa de los abuelos: cada una con su inventario.")),
     Benefit(Icons.Outlined.Palette, tr("Widget"), tr("Ve cuántos equipos hay conectados desde la pantalla de inicio de tu teléfono.")),
 )
 
@@ -103,6 +104,8 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
     val s by premium.state.collectAsStateWithLifecycle()
     val uri = LocalUriHandler.current
     var askCode by rememberSaveable { mutableStateOf(false) }
+    // El anual viene elegido: es el que más conviene (también decide el texto del pie)
+    var yearlySelected by rememberSaveable { mutableStateOf(true) }
 
     ScreenScaffold(title = tr("XYNTRA Premium"), onBack = onBack) { padding ->
         Column(
@@ -143,8 +146,6 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
                         color = PremiumGold,
                     )
                 }
-                // El anual viene elegido: es el que más conviene
-                var yearlySelected by rememberSaveable { mutableStateOf(true) }
                 val monthlyPrice = s.monthly?.price?.takeIf { it.isNotBlank() } ?: tr("US$ 2 al mes")
                 val yearlyPrice = s.yearly?.price?.takeIf { it.isNotBlank() } ?: tr("US$ 10 al año")
                 Column(
@@ -229,7 +230,8 @@ fun PremiumScreen(premium: PremiumManager, activity: Activity?, onBack: () -> Un
                 }
             }
             Text(
-                tr("Los pagos los procesa Google Play con tu cuenta de Google. La suscripción se renueva cada mes hasta que la canceles en Google Play › Pagos y suscripciones. Si cambias de celular, Premium vuelve solo al iniciar sesión con la misma cuenta."),
+                if (yearlySelected) tr("Los pagos los procesa Google Play con tu cuenta de Google. La suscripción anual se renueva cada año hasta que la canceles en Google Play › Pagos y suscripciones. Si cambias de celular, Premium vuelve solo al iniciar sesión con la misma cuenta.")
+                else tr("Los pagos los procesa Google Play con tu cuenta de Google. La suscripción se renueva cada mes hasta que la canceles en Google Play › Pagos y suscripciones. Si cambias de celular, Premium vuelve solo al iniciar sesión con la misma cuenta."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

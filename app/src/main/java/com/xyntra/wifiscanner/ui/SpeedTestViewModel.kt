@@ -45,6 +45,14 @@ data class SpeedTestState(
     val askCellular: Boolean = false,
     val testsToday: Int = 0,
     val planMbps: Int = 0,
+    /** Medir por los datos móviles en vez del WiFi. */
+    val mobile: Boolean = false,
+    /** La última prueba terminada se hizo con los datos móviles. */
+    val measuredOnMobile: Boolean = false,
+    /** Hay un WiFi conectado, pero sin salida a Internet. */
+    val wifiNoInternet: Boolean = false,
+    /** Última velocidad de bajada medida por WiFi, para comparar. */
+    val lastWifiDown: Double? = null,
 ) {
     val running: Boolean get() = phase == SpeedPhase.LOCATING || phase == SpeedPhase.DOWNLOAD || phase == SpeedPhase.UPLOAD
 }
@@ -62,6 +70,23 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
 
     init {
         loadHistory()
+        refreshWifiInternet()
+    }
+
+    /** Mira si el WiFi conectado tiene Internet (Android lo marca como "validado"). */
+    fun refreshWifiInternet() {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return
+        @Suppress("DEPRECATION")
+        val wifiCaps = cm.allNetworks.mapNotNull { cm.getNetworkCapabilities(it) }
+            .filter { it.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) }
+        val noInternet = wifiCaps.isNotEmpty() &&
+            wifiCaps.none { it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) }
+        _state.update { it.copy(wifiNoInternet = noInternet) }
+    }
+
+    fun setMobile(on: Boolean) {
+        if (_state.value.running) return
+        _state.update { it.copy(mobile = on) }
     }
 
     private fun loadHistory() {
@@ -69,7 +94,12 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
             val (list, today) = withContext(Dispatchers.IO) {
                 repo.speedTests(100) to repo.countSpeedTestsSince(startOfToday())
             }
-            _state.update { it.copy(history = list, testsToday = today) }
+            _state.update {
+                it.copy(
+                    history = list, testsToday = today,
+                    lastWifiDown = list.firstOrNull { r -> r.networkKey != MOBILE_KEY }?.downloadMbps,
+                )
+            }
         }
     }
 
@@ -84,7 +114,6 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
         if (_state.value.running || !canTestNow()) return
         when {
             !app.settings.speedTestConsent -> _state.update { it.copy(askConsent = true) }
-            isOnCellular() -> _state.update { it.copy(askCellular = true) }
             else -> start()
         }
     }
@@ -114,15 +143,40 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
 
     private fun start() {
         if (job?.isActive == true) return
+        val mobile = _state.value.mobile
         job = viewModelScope.launch {
             _state.update {
                 it.copy(
                     phase = SpeedPhase.LOCATING, liveMbps = 0.0, progress = 0f, checks = emptyList(),
                     downloadMbps = null, uploadMbps = null, pingMs = null, server = null, error = null,
+                    measuredOnMobile = mobile,
                 )
             }
             var current: CheckItem? = null
+            var cellular: Pair<android.net.Network, ConnectivityManager.NetworkCallback>? = null
             try {
+                // 0) Datos móviles: pedimos a Android esa red aunque el teléfono siga en el WiFi
+                var tester = this@SpeedTestViewModel.tester
+                if (mobile) {
+                    val netItem = CheckItem("cell", tr("Conectando con tus datos móviles"), CheckStatus.RUNNING)
+                    current = netItem
+                    setCheck(netItem)
+                    cellular = acquireCellular()
+                    if (cellular == null) {
+                        setCheck(netItem.copy(status = CheckStatus.BAD, result = tr("No disponibles")))
+                        current = null
+                        _state.update {
+                            it.copy(
+                                phase = SpeedPhase.ERROR,
+                                error = tr("No pudimos usar tus datos móviles. Revisa que estén encendidos y que tengas señal."),
+                            )
+                        }
+                        return@launch
+                    }
+                    setCheck(netItem.copy(status = CheckStatus.OK, result = tr("Listo")))
+                    tester = SpeedTest(BuildConfig.VERSION_NAME, cellular.first)
+                }
+
                 // 1) Servidor
                 val locItem = CheckItem("locate", tr("Buscando el servidor de pruebas más cercano"), CheckStatus.RUNNING)
                 current = locItem
@@ -165,7 +219,8 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
                 )
 
                 // 4) Guardar
-                val netKey = withContext(Dispatchers.IO) { NetworkInfoProvider.current(app)?.key }
+                val netKey = if (mobile) MOBILE_KEY
+                else withContext(Dispatchers.IO) { NetworkInfoProvider.current(app)?.key }
                 withContext(Dispatchers.IO) {
                     repo.insertSpeedTest(
                         SpeedTestRecord(
@@ -184,12 +239,17 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
                 _state.update {
                     it.copy(
                         phase = SpeedPhase.ERROR,
-                        error = tr("No se pudo completar la prueba. Revisa tu conexión a Internet e inténtalo de nuevo."),
+                        error = if (mobile) tr("No se pudo completar la prueba con tus datos móviles. Revisa tu señal e inténtalo de nuevo.")
+                        else tr("No se pudo completar la prueba. Revisa tu conexión a Internet e inténtalo de nuevo."),
                     )
                 }
+                if (!mobile) refreshWifiInternet()
                 current?.let { setCheck(it.copy(status = CheckStatus.BAD, progress = null, result = tr("Falló"))) }
                 current = null
             } finally {
+                cellular?.let { (_, cb) ->
+                    runCatching { app.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) }
+                }
                 current?.let { setCheck(it.copy(status = CheckStatus.PENDING, progress = null, result = tr("Detenido"))) }
                 if (_state.value.running) _state.update { it.copy(phase = SpeedPhase.IDLE, liveMbps = 0.0) }
             }
@@ -198,6 +258,34 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun cancel() {
         job?.cancel()
+    }
+
+    /**
+     * Pide a Android la red de datos móviles (la enciende aunque estemos en un WiFi).
+     * null si no hay SIM, los datos están apagados o no hay señal.
+     */
+    private suspend fun acquireCellular(): Pair<android.net.Network, ConnectivityManager.NetworkCallback>? {
+        val cm = app.getSystemService(ConnectivityManager::class.java) ?: return null
+        val request = android.net.NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        return kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            kotlinx.coroutines.suspendCancellableCoroutine<Pair<android.net.Network, ConnectivityManager.NetworkCallback>?> { cont ->
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: android.net.Network) {
+                        if (cont.isActive) cont.resumeWith(Result.success(network to this))
+                    }
+                }
+                try {
+                    cm.requestNetwork(request, cb)
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resumeWith(Result.success(null))
+                    return@suspendCancellableCoroutine
+                }
+                cont.invokeOnCancellation { runCatching { cm.unregisterNetworkCallback(cb) } }
+            }
+        }
     }
 
     private fun isOnCellular(): Boolean {
@@ -215,6 +303,9 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
     }.timeInMillis
 
     companion object {
+        /** Las pruebas con datos móviles se guardan con esta clave en vez de la de un WiFi. */
+        const val MOBILE_KEY = "datos_moviles"
+
         fun formatMbps(v: Double): String = when {
             v >= 100 -> v.toInt().toString()
             v >= 10 -> "%.1f".format(v)

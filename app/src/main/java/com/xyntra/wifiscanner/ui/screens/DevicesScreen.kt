@@ -61,7 +61,7 @@ import com.xyntra.wifiscanner.ui.components.RadarSpinner
 import com.xyntra.wifiscanner.ui.components.SectionHeader
 
 /** Filtros rápidos de la lista de dispositivos. */
-private enum class DeviceFilter { ALL, ONLINE, UNREVIEWED, OFFLINE }
+private enum class DeviceFilter { ALL, ONLINE, UNREVIEWED, OFFLINE, OLD }
 
 /**
  * Pestaña "Dispositivos": la lista completa de la red, con búsqueda, filtros rápidos,
@@ -79,6 +79,10 @@ fun DevicesScreen(
     val s by vm.home.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(DeviceFilter.ALL) }
+    val adsApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.xyntra.wifiscanner.XyntraApp
+    val adsReady by adsApp.ads.ready.collectAsStateWithLifecycle()
+    val premiumNow by adsApp.premium.state.collectAsStateWithLifecycle()
+    val bannerOn = adsReady && !premiumNow.isPremium && adsApp.ads.bannerDayPassed()
 
     ScreenScaffold(
         title = tr("Dispositivos"),
@@ -107,7 +111,8 @@ fun DevicesScreen(
             return@ScreenScaffold
         }
 
-        val byGroup = s.selectedGroup?.let { g -> s.devices.filter { it.groupName == g } } ?: s.devices
+        val source = if (filter == DeviceFilter.OLD) s.oldDevices else s.devices
+        val byGroup = s.selectedGroup?.let { g -> source.filter { it.groupName == g } } ?: source
         val q = query.trim()
         val searched = if (q.isEmpty()) byGroup else byGroup.filter { it.matches(q) }
         val counts = mapOf(
@@ -115,12 +120,14 @@ fun DevicesScreen(
             DeviceFilter.ONLINE to searched.count { it.presence != Presence.OFFLINE },
             DeviceFilter.UNREVIEWED to searched.count { it.isUnreviewed() },
             DeviceFilter.OFFLINE to searched.count { it.presence == Presence.OFFLINE },
+            DeviceFilter.OLD to s.oldDevices.size,
         )
         val shown = when (filter) {
             DeviceFilter.ALL -> searched
             DeviceFilter.ONLINE -> searched.filter { it.presence != Presence.OFFLINE }
             DeviceFilter.UNREVIEWED -> searched.filter { it.isUnreviewed() }
             DeviceFilter.OFFLINE -> searched.filter { it.presence == Presence.OFFLINE }
+            DeviceFilter.OLD -> searched
         }
         val online = shown.filter { it.presence != Presence.OFFLINE }
         val offline = shown.filter { it.presence == Presence.OFFLINE }
@@ -167,7 +174,7 @@ fun DevicesScreen(
                             DeviceFilter.ONLINE to tr("En línea"),
                             DeviceFilter.UNREVIEWED to tr("Sin revisar"),
                             DeviceFilter.OFFLINE to tr("Sin respuesta"),
-                        )
+                        ) + (if (s.oldDevices.isNotEmpty()) listOf(DeviceFilter.OLD to tr("Antiguos")) else emptyList())
                         items(labels, key = { it.first.name }) { (f, label) ->
                             FilterChip(
                                 selected = filter == f,
@@ -194,8 +201,29 @@ fun DevicesScreen(
                     }
                 }
 
+                // ---------- Anuncio (versión gratis, desde el segundo día): arriba, entre los
+                // filtros y la lista, con aire para no tocarlo sin querer
+                if (bannerOn && shown.isNotEmpty()) {
+                    item(key = "ad-banner") {
+                        com.xyntra.wifiscanner.ads.AdBanner(
+                            Modifier.padding(top = 4.dp, bottom = 12.dp),
+                            inline = true,
+                        )
+                    }
+                }
+                // ---------- Antiguos: explicar por qué están aparte
+                if (filter == DeviceFilter.OLD) {
+                    item(key = "old-info") {
+                        Text(
+                            tr("Estos equipos no se ven hace más de 7 días, por eso no salen en la lista ni en el mapa. Los que no tienen nombre puesto por ti ni están marcados como tuyos se borran solos a los 30 días."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                }
                 // ---------- Estados vacíos
-                if (s.devices.isEmpty()) {
+                if (s.devices.isEmpty() && filter != DeviceFilter.OLD) {
                     item(key = "empty") {
                         if (s.scanning) {
                             Row(

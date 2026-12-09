@@ -70,6 +70,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -210,6 +212,10 @@ private fun SecurityContent(vm: SecurityViewModel, onOpenDevice: (Long) -> Unit,
                         }
                     }
                 }
+            }
+            // Anuncio nativo (versión gratis) cuando ya está el resultado
+            if (!s.scanning && r != null) {
+                item(key = "native-ad") { com.xyntra.wifiscanner.ads.NativeAdCard() }
             }
             item {
                 if (s.scanning) {
@@ -389,10 +395,14 @@ fun LatencyScreen(vm: LatencyViewModel, onBack: () -> Unit) {
                 )
             }
             Text(
-                tr("La medición se detiene al salir de esta pantalla."),
+                tr("La medición se detiene al salir de esta pantalla y queda guardada en el historial."),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Historial de mediciones anteriores, con su gráfico
+            val latencyContext = androidx.compose.ui.platform.LocalContext.current
+            val history = remember { com.xyntra.wifiscanner.ui.LatencyHistory.load(latencyContext) }
+            com.xyntra.wifiscanner.ui.LatencyHistoryCard(history, routerColor, netColor)
         }
     }
 }
@@ -645,7 +655,8 @@ private fun Stat(label: String, value: String) {
 @Composable
 fun NetworksScreen(vm: NetworksViewModel, onOpenNetwork: (String) -> Unit, onScanCurrent: () -> Unit, onBack: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
-    val isPremium = rememberIsPremium()
+    // "Mis redes" es una herramienta gratis: todas las redes se abren sin candado
+    val isPremium = true
     var renaming by remember { mutableStateOf<Pair<String, String>?>(null) }
     LaunchedEffect(Unit) { vm.load() }
 
@@ -714,21 +725,30 @@ fun NetworksScreen(vm: NetworksViewModel, onOpenNetwork: (String) -> Unit, onSca
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
             }
             item {
+                // Ayuda plegada: solo el título; se abre al tocarla
+                var helpOpen by rememberSaveable { mutableStateOf(false) }
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    onClick = { helpOpen = !helpOpen },
                 ) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(tr("¿Tienes dos routers?"), style = MaterialTheme.typography.titleSmall)
-                        Text(
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(tr("¿Tienes dos routers?"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                            Icon(
+                                if (helpOpen) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = null,
+                            )
+                        }
+                        if (helpOpen) Text(
                             tr("• Si cada router reparte su propia red (por ejemplo, uno da direcciones 192.168.1.x y el otro 192.168.0.x), aparecerán aquí como dos redes distintas. Conéctate al WiFi de cada uno y escanéalo."),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Text(
+                        if (helpOpen) Text(
                             tr("• Si el segundo es un repetidor, un sistema mesh o un router en \"modo puente\", comparte la misma red: no aparece como otra red, sino como un equipo más (tipo \"Equipo de red\" o \"Router\") dentro de la red principal. Ábrela para ver los equipos que reparten tu WiFi."),
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Text(
+                        if (helpOpen) Text(
                             tr("Para escanear una red tienes que estar conectado a ella: desde fuera no se pueden ver sus equipos."),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

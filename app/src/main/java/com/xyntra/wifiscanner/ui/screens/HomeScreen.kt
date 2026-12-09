@@ -134,10 +134,22 @@ fun HomeScreen(
     onOpenDevices: () -> Unit = {},
     onSettings: () -> Unit = {},
     onMonitor: () -> Unit = {},
+    onIntruder: (Long?) -> Unit = {},
 ) {
     val s by vm.home.collectAsStateWithLifecycle()
     // Vigilancia de la red: la campana de arriba se ve "activa" cuando hay escaneos automáticos
     val monitorApp = LocalContext.current.applicationContext as com.xyntra.wifiscanner.XyntraApp
+    // Momento positivo (revisión terminada sin desconocidos): quizá pedir la calificación
+    val feedbackContext = LocalContext.current
+    val adsReady by monitorApp.ads.ready.collectAsStateWithLifecycle()
+    val premiumNow by monitorApp.premium.state.collectAsStateWithLifecycle()
+    // Banner desde el segundo día de uso, como los de pantalla completa
+    val bannerOn = adsReady && !premiumNow.isPremium && monitorApp.ads.bannerDayPassed()
+    LaunchedEffect(s.scanning, s.lastScan?.id) {
+        if (!s.scanning && s.lastScan != null && s.untrustedOnline == 0 && s.newDevices.isEmpty() && s.onlineCount > 1) {
+            com.xyntra.wifiscanner.ui.Feedback.onPositiveMoment(feedbackContext)
+        }
+    }
     val monitor by monitorApp.settings.monitor.collectAsStateWithLifecycle()
     val monitorOn = monitor.autoEnabled || monitor.dailyEnabled
     // Avisos breves abajo (cambio de red, escaneo terminado), sin tarjetas grandes
@@ -338,6 +350,7 @@ fun HomeScreen(
                         onTrustAll = vm::trustAll,
                         onOpen = onOpenDevice,
                         onDismiss = vm::dismissNewDevices,
+                        onUnknown = onIntruder,
                     )
                 }
             } else if (!s.scanning && s.untrustedOnline > 0) {
@@ -355,6 +368,27 @@ fun HomeScreen(
             }
             if (!s.scanning) {
                 item(key = "battery") { BatteryWarningCard() }
+            }
+            // Vigilancia apagada: es lo que hace que la app te avise sola, así que la proponemos aquí
+            if (!s.scanning && !monitor.autoEnabled && s.network != null) {
+                item(key = "monitor-off") {
+                    StatusBanner(
+                        kind = BannerKind.INFO,
+                        icon = Icons.Outlined.NotificationsActive,
+                        title = tr("Vigilancia apagada"),
+                        text = tr("Enciéndela y te avisamos si se conecta alguien a tu WiFi, aunque no abras la app. Es gratis."),
+                        actions = { Button(onClick = onMonitor) { Text(tr("Activar")) } },
+                    )
+                }
+            }
+            // Anuncio (versión gratis): una tarjeta con aire alrededor, lejos de los botones
+            if (bannerOn) {
+                item(key = "ad-banner") {
+                    com.xyntra.wifiscanner.ads.AdBanner(
+                        Modifier.padding(top = 8.dp, bottom = 16.dp),
+                        inline = true,
+                    )
+                }
             }
 
             // ---------- Dispositivos: todos los conectados; los desconectados se despliegan aquí mismo
@@ -770,6 +804,7 @@ private fun NewDevicesCard(
     onTrustAll: () -> Unit,
     onOpen: (Long) -> Unit,
     onDismiss: () -> Unit,
+    onUnknown: (Long?) -> Unit = {},
 ) {
     AnimatedVisibility(visible = s.newDevices.isNotEmpty(), enter = fadeIn() + slideInVertically { -it / 4 }) {
         StatusBanner(
@@ -800,6 +835,7 @@ private fun NewDevicesCard(
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { onUnknown(s.newDevices.singleOrNull()?.id) }) { Text(tr("No lo conozco")) }
                         TextButton(onClick = onDismiss) { Text(tr("Más tarde")) }
                         if (s.newDevices.size > 1) {
                             OutlinedButton(onClick = onTrustAll) { Text(tr("Todos son míos")) }
@@ -918,7 +954,7 @@ internal fun BatteryWarningCard() {
     }
 
     val status = remember(monitor, refresh) {
-        com.xyntra.wifiscanner.monitor.BatteryGuard.check(context, monitor, app.settings.lastAutoScanAt)
+        com.xyntra.wifiscanner.monitor.BatteryGuard.check(context, monitor, maxOf(app.settings.lastAutoRunAt, app.settings.lastAutoScanAt))
     } ?: return
 
     var showHow by remember { mutableStateOf(false) }
@@ -926,7 +962,8 @@ internal fun BatteryWarningCard() {
         kind = BannerKind.WARNING,
         icon = Icons.Outlined.BatteryAlert,
         title = tr("La batería está frenando la vigilancia"),
-        text = tr("Tu teléfono está frenando los escaneos automáticos para ahorrar batería. Por eso quizá no te avisemos cuando se conecte un equipo nuevo.") +
+        text = (if (status.backgroundRestricted) tr("Tu teléfono no deja que XYNTRA trabaje en segundo plano. Por eso no podemos avisarte cuando se conecte un equipo nuevo.")
+        else tr("Hace varias horas que tu teléfono no deja correr la revisión automática para ahorrar batería. Por eso quizá no te avisemos cuando se conecte un equipo nuevo.")) +
             if (showHow) "\n\n" + com.xyntra.wifiscanner.monitor.BatteryGuard.brandSteps() else "",
         actions = {
             TextButton(onClick = { showHow = !showHow }) {

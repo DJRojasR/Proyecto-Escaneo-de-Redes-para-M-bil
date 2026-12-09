@@ -29,6 +29,9 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
         val settings = app.settings.monitor.value
         val source = inputData.getString(KEY_SOURCE)
             ?.let { n -> ScanSource.entries.firstOrNull { it.name == n } } ?: ScanSource.AUTO
+        // Android sí dejó correr la revisión: la batería no la está frenando (aunque luego
+        // no escaneemos porque estás en otra red o sin WiFi)
+        if (source == ScanSource.AUTO) app.settings.lastAutoRunAt = System.currentTimeMillis()
         val net = withContext(Dispatchers.IO) { NetworkInfoProvider.current(app) } ?: return Result.success()
         // Si estás en otra red (la del trabajo, un café…) no escaneamos nada.
         if (settings.networkKey != null && net.key != settings.networkKey) return Result.success()
@@ -73,6 +76,10 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
                     val back = devices.filter { it.id in backIds && it.id !in newIds && !it.trusted && !it.isSelf && !it.isGateway }
                     if (back.isNotEmpty()) Notifier.notifyNewDevices(app, back, netName, returning = true)
                 }
+                // Mis equipos de red (Premium): avisar si un AP o repetidor se cayó o volvió
+                if (app.premium.isPremium) {
+                    InfraWatch.evaluate(app, net.key, summary.scanId, devices, eventsThisScan)
+                }
                 // Resumen silencioso de cada revisión (también confirma que la vigilancia está corriendo)
                 if (settings.notifyEachScan) {
                     Notifier.notifyScanSummary(app, summary.found, summary.newDevices.size, netName)
@@ -104,6 +111,7 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
         val now = System.currentTimeMillis()
         if (!online && downSince == 0L) {
             app.settings.internetDownSince = now
+            app.settings.addInternetDrop(now)
             Notifier.notifyInternet(app, down = true)
         } else if (online && downSince > 0L) {
             app.settings.internetDownSince = 0L

@@ -27,17 +27,20 @@ import com.google.android.gms.ads.LoadAdError
 import com.xyntra.wifiscanner.BuildConfig
 
 /**
- * Mini banner adaptable (la franja pequeña que va pegada a la barra de navegación).
+ * Banner adaptable. Con [inline] = true es una tarjeta dentro de una lista (Inicio),
+ * lejos de los botones de navegación, como recomienda AdMob.
  *
  * No ocupa espacio hasta que el anuncio carga, y entonces aparece con una animación
  * suave, para que la pantalla no "salte". Si no hay anuncio, simplemente no se ve.
  */
 @Composable
-fun AdBanner(modifier: Modifier = Modifier) {
+fun AdBanner(modifier: Modifier = Modifier, inline: Boolean = false) {
     val context = LocalContext.current
     val widthDp = LocalConfiguration.current.screenWidthDp
     val adSize = remember(widthDp) {
-        AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
+        // En la lista: tamaño fijo 320×100, así la tarjeta no deja espacio vacío
+        if (inline) AdSize.LARGE_BANNER
+        else AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp)
     }
     var loaded by remember { mutableStateOf(false) }
     val adView = remember(adSize) {

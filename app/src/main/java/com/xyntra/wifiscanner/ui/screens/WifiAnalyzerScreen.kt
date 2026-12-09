@@ -85,6 +85,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import com.xyntra.wifiscanner.ui.components.rememberIsPremium
+import com.xyntra.wifiscanner.ui.components.LockedCard
 
 // ============================================================== estado
 
@@ -126,8 +128,10 @@ class WifiAnalyzerViewModel(application: Application) : AndroidViewModel(applica
 fun WifiAnalyzerScreen(vm: WifiAnalyzerViewModel, onBack: () -> Unit) {
     val s by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Herramienta Premium (se abre también con el video y sus minutos libres)
+    val isPremium = rememberIsPremium()
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { vm.scan() }
-    LaunchedEffect(Unit) { if (s.result == null) vm.scan() }
+    LaunchedEffect(isPremium) { if (isPremium && s.result == null) vm.scan() }
     val r = s.result
     // Banda que se muestra: la de tu WiFi al abrir; luego la que elijas
     var bandName by rememberSaveable { mutableStateOf<String?>(null) }
@@ -139,7 +143,7 @@ fun WifiAnalyzerScreen(vm: WifiAnalyzerViewModel, onBack: () -> Unit) {
         title = tr("Analizador de canales WiFi"),
         onBack = onBack,
         actions = {
-            IconButton(onClick = vm::scan, enabled = !s.running) {
+            if (isPremium) IconButton(onClick = vm::scan, enabled = !s.running) {
                 Icon(Icons.Outlined.Refresh, contentDescription = tr("Actualizar"))
             }
         },
@@ -152,6 +156,13 @@ fun WifiAnalyzerScreen(vm: WifiAnalyzerViewModel, onBack: () -> Unit) {
                 tr("Tu router transmite en un \"canal\". Si muchos vecinos usan el mismo, se estorban y tu WiFi va más lento. Aquí ves qué canal está más libre."),
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (!isPremium) {
+                LockedCard(
+                    tr("Analizador de canales WiFi"),
+                    tr("Mira las redes de tus vecinos, en qué canal está cada una y cuál le conviene a tu router para que tu WiFi vaya más rápido."),
+                )
+                return@Column
+            }
 
             // Permisos: Android pide ubicación para ver las redes cercanas
             if (!s.hasPermission) {

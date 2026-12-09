@@ -186,9 +186,14 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
     }
 
     /**
-     * ¿Se puede mostrar el mini banner en esta pestaña? Al ser pequeño y no tapar nada,
-     * aparece desde el primer uso (el periodo de gracia es solo para los de pantalla completa).
+     * ¿Se puede mostrar el banner? Desde el segundo día de uso ([bannerDayPassed]), para que
+     * la primera impresión de la app sea limpia.
      */
+    fun bannerDayPassed(now: Long = System.currentTimeMillis()): Boolean {
+        if (BuildConfig.DEBUG) return true
+        return now - prefs.getLong(KEY_FIRST_OPEN, now) >= AdPolicy.GRACE_PERIOD_MS
+    }
+
     fun bannerAllowed(route: String?): Boolean =
         route in AdPolicy.BANNER_ROUTES && _ready.value && !isPremium()
 
@@ -440,45 +445,13 @@ class AdsManager(context: Context, private val isPremium: () -> Boolean = { fals
     private fun newFreeToolTarget(): Int =
         kotlin.random.Random.nextInt(AdPolicy.FREE_TOOL_AD_MIN_OPEN, AdPolicy.FREE_TOOL_AD_MAX_OPEN + 1)
 
+    /**
+     * Herramientas gratis: se abren siempre directo, sin anuncio. Los ingresos de estas
+     * pantallas vienen del anuncio nativo que va debajo de los resultados ([NativeAdCard]).
+     */
+    @Suppress("UNUSED_PARAMETER")
     fun openFreeTool(activity: Activity?, onOpen: () -> Unit) {
-        if (activity == null || toolsUnlocked()) {
-            onOpen()
-            return
-        }
-        // Las primeras veces entra directo; el anuncio sale en la apertura elegida al azar
-        val opens = prefs.getInt(KEY_FREE_TOOL_OPENS, 0) + 1
-        val target = prefs.getInt(KEY_FREE_TOOL_TARGET, 0).takeIf { it > 0 }
-            ?: newFreeToolTarget().also { prefs.edit().putInt(KEY_FREE_TOOL_TARGET, it).apply() }
-        val ad = interstitial
-        if (opens < target || ad == null) {
-            prefs.edit().putInt(KEY_FREE_TOOL_OPENS, opens).apply()
-            preload()
-            onOpen()
-            return
-        }
-        var opened = false
-        val openOnce = {
-            if (!opened) {
-                opened = true
-                onOpen()
-            }
-        }
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() {
-                onFullScreenAdClosed()
-                openOnce()
-            }
-
-            override fun onAdFailedToShowFullScreenContent(error: AdError) {
-                interstitial = null
-                preload()
-                openOnce()
-            }
-        }
-        interstitial = null
-        // Cuenta como "último anuncio": el de escaneo espera su pausa mínima después de este
-        prefs.edit().putLong(KEY_LAST_AD_AT, System.currentTimeMillis()).apply()
-        ad.show(activity)
+        onOpen()
     }
 
     fun dismissPremiumHint() {

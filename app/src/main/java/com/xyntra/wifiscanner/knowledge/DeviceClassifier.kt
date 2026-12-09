@@ -17,7 +17,7 @@ enum class DeviceType(val label: String, val description: String) {
     NAS(tr("Almacenamiento"), tr("Un disco de red (NAS) para guardar y compartir archivos.")),
     IOT(tr("Hogar inteligente"), tr("Enchufes, focos, sensores u otros aparatos inteligentes.")),
     NETWORK(tr("Equipo de red"), tr("Un repetidor, punto de acceso o switch que ayuda a llevar el WiFi a más lugares.")),
-    UNKNOWN(tr("Tipo sin identificar"), tr("No pudimos identificarlo. Puede ser cualquier equipo que no se anuncia. Si no lo reconoces, revisa sus puertos o apaga tus equipos uno por uno para ver cuál desaparece.")),
+    UNKNOWN(tr("Equipo sin nombre"), tr("Android y muchos equipos no muestran su nombre ni su marca a otras apps (desde Android 10 la dirección MAC está oculta), así que no es un fallo. Si es de alguien de casa, ponle nombre y márcalo como tuyo. Si no lo reconoces, apaga tus equipos uno por uno para ver cuál desaparece.")),
 }
 
 /** Datos con los que adivinamos el tipo de un equipo. */

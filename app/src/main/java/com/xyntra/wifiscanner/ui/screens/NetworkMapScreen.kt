@@ -106,6 +106,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import com.xyntra.wifiscanner.ui.components.rememberIsRealPremium
 import com.xyntra.wifiscanner.ui.components.ProTag
 import com.xyntra.wifiscanner.ui.components.ProFeatureDialog
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.core.animateFloat
 
 /** Una posición del diagrama, en fracciones del ancho del lienzo (el alto se calcula). */
 private data class MapNode(val item: DeviceItem, val x: Float, val y: Float)
@@ -115,12 +119,23 @@ private data class MapNode(val item: DeviceItem, val x: Float, val y: Float)
  * conectado alrededor. Las líneas continuas son equipos en línea; las punteadas, desconectados.
  * Tocar un equipo abre su detalle; arrastrarlo lo cambia de lugar (se recuerda por red).
  * La posición no indica distancia: es un diagrama de conexiones, no un plano.
- * Se puede ampliar con dos dedos o con los botones.
+ * Se amplía con dos dedos; con un doble toque vuelve a centrarse.
  */
 @Composable
 fun NetworkMapScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit, onBack: () -> Unit) {
     val s by vm.home.collectAsStateWithLifecycle()
     val isPremium = rememberIsPremium()
+    // Mientras se escanea, cada equipo guardado queda "revisando" y contaría como en línea.
+    // El mapa muestra la última revisión terminada y se actualiza recién al terminar, así los
+    // equipos no aparecen y desaparecen en cada vuelta (sobre todo en el modo en vivo).
+    var stable by remember { mutableStateOf(s.devices) }
+    LaunchedEffect(s.devices, s.scanning) {
+        // Al terminar, la lista pasa un instante con todos "revisando" antes de recargarse:
+        // solo se toma una lista ya resuelta (sin ningún equipo "revisando").
+        val settled = !s.scanning && s.devices.none { it.presence == Presence.CHECKING }
+        if (settled || stable.isEmpty()) stable = s.devices
+    }
+    val mapDevices = stable
     // Por defecto, solo los equipos en línea (los desconectados se ven con "Todos")
     var onlyOnline by remember { mutableStateOf(true) }
     val context = LocalContext.current
@@ -140,8 +155,9 @@ fun NetworkMapScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit, onBack: ()
             alerts = emptyList()
             return@LaunchedEffect
         }
-        // Los que ya estaban al encender el modo en vivo no cuentan como "recién llegados"
-        baseline = vm.home.value.devices.filter { it.presence != Presence.OFFLINE }.mapNotNull { it.id }.toSet()
+        // Todo lo que ya estaba en la lista (conectado o no) no cuenta como "recién llegado":
+        // solo avisamos de equipos que aparecen por primera vez.
+        baseline = vm.home.value.devices.mapNotNull { it.id }.toSet()
         while (true) {
             if (!vm.home.value.scanning) vm.startScan()
             kotlinx.coroutines.delay(1500)
@@ -149,9 +165,9 @@ fun NetworkMapScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit, onBack: ()
             kotlinx.coroutines.delay(LIVE_PAUSE_MS)
         }
     }
-    LaunchedEffect(s.devices, baseline) {
+    LaunchedEffect(mapDevices, baseline) {
         val base = baseline ?: return@LaunchedEffect
-        val arrived = s.devices.filter { d ->
+        val arrived = mapDevices.filter { d ->
             d.id != null && d.id !in base && d.presence != Presence.OFFLINE && !d.trusted && d.type != DeviceType.THIS_PHONE
         }
         if (arrived.isNotEmpty()) alerts = (alerts + arrived).distinctBy { it.id }
@@ -182,11 +198,11 @@ fun NetworkMapScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit, onBack: ()
                 return@Column
             }
 
-            val router = s.devices.firstOrNull { it.type == DeviceType.ROUTER }
-            val others = s.devices
+            val router = mapDevices.firstOrNull { it.type == DeviceType.ROUTER }
+            val others = mapDevices
                 .filter { it !== router }
                 .filter { !onlyOnline || it.presence != Presence.OFFLINE }
-            if (s.devices.isEmpty()) {
+            if (mapDevices.isEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().padding(top = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -208,51 +224,12 @@ fun NetworkMapScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit, onBack: ()
             }
 
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = !onlyOnline, onClick = { onlyOnline = false }, label = { Text(tr("Todos · %1\$s", s.devices.size)) })
-                val online = s.devices.count { it.presence != Presence.OFFLINE }
+                FilterChip(selected = !onlyOnline, onClick = { onlyOnline = false }, label = { Text(tr("Todos · %1\$s", mapDevices.size)) })
+                val online = mapDevices.count { it.presence != Presence.OFFLINE }
                 FilterChip(selected = onlyOnline, onClick = { onlyOnline = true }, label = { Text(tr("En línea · %1\$s", online)) })
                 LinesChip(straight) {
                     straight = !straight
                     MapLayoutStore.setStraightLines(context, straight)
-                }
-                FilterChip(
-                    selected = live,
-                    onClick = { if (realPremium) live = !live else liveInfo = true },
-                    label = { Text(if (live && s.scanning) tr("En vivo · revisando…") else tr("En vivo")) },
-                    leadingIcon = {
-                        Box(
-                            Modifier.size(9.dp).clip(CircleShape)
-                                .background(if (live) Color(0xFFE53935) else MaterialTheme.colorScheme.outline),
-                        )
-                    },
-                    trailingIcon = if (realPremium) null else ({ ProTag() }),
-                )
-            }
-
-            // Aviso del modo en vivo: llegó alguien que no conoces
-            if (alerts.isNotEmpty()) {
-                androidx.compose.material3.Card(
-                    colors = androidx.compose.material3.CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                    ),
-                ) {
-                    Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                        Text(
-                            if (alerts.size == 1) tr("Se conectó un equipo desconocido")
-                            else tr("Se conectaron %1\$s equipos desconocidos", alerts.size),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                        alerts.take(4).forEach { d ->
-                            Text(
-                                "• ${d.title} · ${d.ip}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.clickable(enabled = d.id != null) { d.id?.let(onOpenDevice) },
-                            )
-                        }
-                        androidx.compose.material3.TextButton(onClick = { alerts = emptyList() }) { Text(tr("Entendido")) }
-                    }
                 }
             }
 
@@ -303,7 +280,108 @@ fun NetworkMapScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit, onBack: ()
                 )
             }
 
+            // ---------- Modo en vivo (abajo, bien visible) y aviso compacto de recién llegados
+            LiveBar(
+                live = live,
+                checking = live && s.scanning,
+                pro = realPremium,
+                onToggle = { if (realPremium) live = !live else liveInfo = true },
+            )
+            if (alerts.isNotEmpty()) {
+                LiveAlerts(alerts = alerts, onOpenDevice = onOpenDevice, onDismiss = { alerts = emptyList() })
+            }
             Legend()
+        }
+    }
+}
+
+/** Botón grande del modo en vivo, con un punto rojo que late mientras está encendido. */
+@Composable
+private fun LiveBar(live: Boolean, checking: Boolean, pro: Boolean, onToggle: () -> Unit) {
+    val dot = if (live) {
+        val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "live")
+        t.animateFloat(
+            initialValue = 1f, targetValue = 0.25f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                androidx.compose.animation.core.tween(700),
+                androidx.compose.animation.core.RepeatMode.Reverse,
+            ),
+            label = "dot",
+        ).value
+    } else 1f
+    val colors = if (live) androidx.compose.material3.ButtonDefaults.buttonColors(
+        containerColor = Color(0xFFE53935), contentColor = Color.White,
+    ) else androidx.compose.material3.ButtonDefaults.filledTonalButtonColors()
+    androidx.compose.material3.Button(onClick = onToggle, colors = colors, modifier = Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.size(10.dp).clip(CircleShape)
+                .background((if (live) Color.White else Color(0xFFE53935)).copy(alpha = dot)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            when {
+                checking -> tr("En vivo · revisando…")
+                live -> tr("En vivo · toca para detener")
+                else -> tr("Activar modo en vivo")
+            },
+        )
+        if (!pro) {
+            Spacer(Modifier.width(8.dp))
+            ProTag()
+        }
+    }
+}
+
+/**
+ * Aviso de los equipos desconocidos que llegaron en vivo. Compacto aunque sean muchos:
+ * una línea con el total y los primeros nombres; "Ver" despliega la lista (con scroll).
+ */
+@Composable
+private fun LiveAlerts(alerts: List<DeviceItem>, onOpenDevice: (Long) -> Unit, onDismiss: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    androidx.compose.material3.Card(
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+    ) {
+        Column(Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (alerts.size == 1) tr("Se conectó un equipo desconocido")
+                        else tr("Se conectaron %1\$s equipos desconocidos", alerts.size),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                    )
+                    if (!open) {
+                        Text(
+                            alerts.take(2).joinToString(", ") { it.title } +
+                                if (alerts.size > 2) tr(" y %1\$s más", alerts.size - 2) else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                androidx.compose.material3.TextButton(onClick = { open = !open }) { Text(if (open) tr("Ocultar") else tr("Ver")) }
+                androidx.compose.material3.TextButton(onClick = onDismiss) { Text(tr("Listo")) }
+            }
+            if (open) {
+                Column(
+                    Modifier.fillMaxWidth().heightIn(max = 180.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    alerts.forEach { d ->
+                        Text(
+                            "• ${d.title} · ${d.ip}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(enabled = d.id != null) { d.id?.let(onOpenDevice) }
+                                .padding(vertical = 4.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -423,7 +501,11 @@ private fun NetworkDiagram(
         modifier
             .fillMaxWidth()
             .clipToBounds()
-            .transformable(transform),
+            .transformable(transform)
+            // Doble toque: vuelve a centrar el mapa con todo a la vista (acercar y alejar: con dos dedos)
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { userScale = -1f; offset = Offset.Zero })
+            },
     ) {
         val w = maxWidth
         val h = maxHeight
@@ -576,7 +658,7 @@ private fun NetworkDiagram(
         }
         } // fin de la capa de la imagen
 
-        // Acercar / alejar / centrar
+        // Pantalla completa, compartir, deshacer y rehacer
         Column(
             Modifier.align(Alignment.TopEnd).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -590,15 +672,6 @@ private fun NetworkDiagram(
             }
             FilledTonalIconButton(onClick = ::redoMove, enabled = future.isNotEmpty(), modifier = Modifier.size(36.dp)) {
                 Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = tr("Rehacer"))
-            }
-            FilledTonalIconButton(onClick = { userScale = (scale * 1.3f).coerceAtMost(MAX_SCALE) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.Add, contentDescription = tr("Acercar"))
-            }
-            FilledTonalIconButton(onClick = { userScale = (scale / 1.3f).coerceAtLeast(MIN_SCALE) }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.Remove, contentDescription = tr("Alejar"))
-            }
-            FilledTonalIconButton(onClick = { userScale = -1f; offset = Offset.Zero }, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Outlined.CenterFocusStrong, contentDescription = tr("Centrar"))
             }
         }
     }

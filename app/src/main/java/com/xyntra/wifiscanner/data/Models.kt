@@ -50,9 +50,18 @@ data class Device(
             ?: when {
                 isSelf -> tr("Este teléfono") + (name?.let { " ($it)" } ?: "")
                 isGateway && name == null -> tr("Router")
-                else -> name ?: type.label
+                else -> name?.let(::friendlyNetworkName) ?: type.label
             }
 }
+
+/**
+ * Android le pone a los celulares nombres de red al azar ("Android_QSMBSBZC") que no dicen
+ * nada. Mostramos "Celular Android" para que se entienda; el usuario puede ponerle su nombre.
+ */
+private val RANDOM_ANDROID_NAME = Regex("^android[_-][a-z0-9]{6,}$", RegexOption.IGNORE_CASE)
+
+fun friendlyNetworkName(name: String): String =
+    if (RANDOM_ANDROID_NAME.matches(name.trim())) tr("Celular Android") else name
 
 enum class EventType(val label: String) {
     NEW(tr("Nuevo dispositivo")),

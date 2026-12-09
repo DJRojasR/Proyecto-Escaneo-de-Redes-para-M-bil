@@ -266,6 +266,35 @@ class LatencyViewModel(application: Application) : AndroidViewModel(application)
     private val _state = MutableStateFlow(LatencyState())
     val state: StateFlow<LatencyState> = _state.asStateFlow()
 
+    // Totales de toda la medición (no solo del último minuto), para el historial
+    private var sessionStart = 0L
+    private var routerSum = 0L; private var routerOk = 0; private var routerLost = 0
+    private var netSum = 0L; private var netOk = 0; private var netLost = 0
+
+    private fun resetSession() {
+        sessionStart = System.currentTimeMillis()
+        routerSum = 0; routerOk = 0; routerLost = 0
+        netSum = 0; netOk = 0; netLost = 0
+    }
+
+    /** Guarda el resumen si se midió al menos 15 segundos. */
+    private fun saveSession() {
+        val total = routerOk + routerLost
+        if (sessionStart == 0L || total < 15) return
+        LatencyHistory.add(
+            app,
+            LatencySession(
+                at = sessionStart,
+                seconds = ((System.currentTimeMillis() - sessionStart) / 1000).toInt(),
+                routerAvg = if (routerOk > 0) routerSum / routerOk else null,
+                internetAvg = if (netOk > 0) netSum / netOk else null,
+                routerLoss = 100 * routerLost / total,
+                internetLoss = if (netOk + netLost > 0) 100 * netLost / (netOk + netLost) else 0,
+            ),
+        )
+        sessionStart = 0L
+    }
+
     fun start() {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
@@ -276,6 +305,7 @@ class LatencyViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             _state.update { LatencyState(running = true, gateway = gw) }
+            resetSession()
             var tick = 0
             while (isActive) {
                 val started = System.currentTimeMillis()
@@ -286,6 +316,8 @@ class LatencyViewModel(application: Application) : AndroidViewModel(application)
                     withContext(Dispatchers.IO) { NetworkInfoProvider.current(app)?.wifiRssi }
                 } else _state.value.signalDbm
                 val sample = LatencySample(r.await(), i.await())
+                sample.router?.let { routerSum += it; routerOk++ } ?: routerLost++
+                sample.internet?.let { netSum += it; netOk++ } ?: netLost++
                 _state.update { s ->
                     val samples = (s.samples + sample).takeLast(MAX_SAMPLES)
                     val rs = stats(samples.map { it.router })
@@ -302,6 +334,7 @@ class LatencyViewModel(application: Application) : AndroidViewModel(application)
 
     fun stop() {
         job?.cancel()
+        saveSession()
         _state.update { it.copy(running = false) }
     }
 
@@ -332,6 +365,7 @@ class LatencyViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         job?.cancel()
+        saveSession()
     }
 
     companion object {

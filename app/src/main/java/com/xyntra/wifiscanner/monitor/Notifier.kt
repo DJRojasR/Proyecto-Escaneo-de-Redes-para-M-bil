@@ -24,6 +24,10 @@ object Notifier {
     const val CHANNEL_DEVICE_ALERTS = "alertas_dispositivo"
     const val CHANNEL_SUMMARY = "resumen_revision"
     const val CHANNEL_INTERNET = "internet_caido"
+    const val CHANNEL_INFRA = "equipos_red"
+    const val CHANNEL_WEEKLY = "resumen_semanal"
+    private const val ID_WEEKLY = 2900
+    private const val ID_INFRA_BASE = 3000
     private const val ID_INTRUDERS = 1001
     private const val ID_SUMMARY = 1002
     private const val ID_INTERNET = 1003
@@ -52,6 +56,16 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_SUMMARY, tr("Resumen de cada revisión"), NotificationManager.IMPORTANCE_LOW).apply {
                 description = tr("Un aviso silencioso cada vez que la vigilancia revisa tu red.")
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_WEEKLY, tr("Resumen semanal"), NotificationManager.IMPORTANCE_LOW).apply {
+                description = tr("Una vez por semana: cuántos equipos se conectaron, si hubo nuevos y cómo anduvo tu Internet.")
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_INFRA, tr("Equipos de red caídos"), NotificationManager.IMPORTANCE_HIGH).apply {
+                description = tr("Te avisa cuando tu router, un AP o un repetidor deja de responder y cuando vuelve.")
             },
         )
         nm.createNotificationChannel(
@@ -105,7 +119,7 @@ object Notifier {
     fun notifyInternet(context: Context, down: Boolean, minutesDown: Long = 0) {
         if (!canNotify(context)) return
         val title = if (down) tr("Tu Internet no responde") else tr("Tu Internet volvió")
-        val text = if (down) tr("Tu WiFi funciona, pero no hay salida a Internet. Puede ser el proveedor o el router; prueba reiniciar el router.")
+        val text = if (down) tr("Tu WiFi funciona, pero no hay salida a Internet. Puede ser el proveedor o el router; prueba reiniciar el router. Mientras tanto, mira cómo van tus datos móviles.")
         else tr("Estuvo caído unos %1\$s minutos.", minutesDown.coerceAtLeast(1))
         val n = NotificationCompat.Builder(context, CHANNEL_INTERNET)
             .setSmallIcon(R.drawable.ic_stat_xyntra)
@@ -115,9 +129,65 @@ object Notifier {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setContentIntent(openApp(context, "red", 3))
+            .apply {
+                if (down) addAction(0, tr("Medir mis datos"), openApp(context, "velocidad_datos", 8))
+            }
             .setAutoCancel(true)
             .build()
         post(context, ID_INTERNET, n)
+    }
+
+    /**
+     * Un equipo de red vigilado (router, AP, repetidor) dejó de responder. [fellWithIt] son los
+     * equipos que se desconectaron a la vez: si son varios, casi seguro se desenchufó o se cortó el cable.
+     */
+    fun notifyInfraDown(context: Context, deviceId: Long, name: String, fellWithIt: Int) {
+        if (!canNotify(context)) return
+        val title = tr("⚠️ \"%1\$s\" dejó de responder", name)
+        val text = if (fellWithIt > 0)
+            tr("Se desconectó junto con %1\$s equipos más: probablemente se desenchufó, se apagó o se cortó su cable.", fellWithIt)
+        else tr("Revisa si está enchufado y encendido, y si su cable sigue bien conectado.")
+        val n = NotificationCompat.Builder(context, CHANNEL_INFRA)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setContentIntent(openApp(context, "equipos_red", 6))
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_INFRA_BASE + (deviceId % 1000).toInt(), n)
+    }
+
+    /** El equipo de red vigilado volvió a responder. */
+    fun notifyInfraBack(context: Context, deviceId: Long, name: String, minutesDown: Long) {
+        if (!canNotify(context)) return
+        val text = tr("Estuvo caído unos %1\$s minutos.", minutesDown.coerceAtLeast(1))
+        val n = NotificationCompat.Builder(context, CHANNEL_INFRA)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(tr("\"%1\$s\" volvió a funcionar", name))
+            .setContentText(text)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setContentIntent(openApp(context, "equipos_red", 7))
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_INFRA_BASE + (deviceId % 1000).toInt(), n)
+    }
+
+    /** Resumen semanal de la red: aviso silencioso, sin sonido. */
+    fun notifyWeeklySummary(context: Context, text: String) {
+        if (!canNotify(context)) return
+        val n = NotificationCompat.Builder(context, CHANNEL_WEEKLY)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(tr("Tu semana en el WiFi"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(openApp(context, "red", 9))
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_WEEKLY, n)
     }
 
     /** Notificación de prueba, para comprobar que los avisos llegan. */
