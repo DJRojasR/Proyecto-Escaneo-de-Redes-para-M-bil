@@ -126,7 +126,13 @@ private class DbHelper(context: Context) : SQLiteOpenHelper(context, "xyntra.db"
 
     /** Versión 7: velocidad del WiFi (Mbps) en cada punto medido. */
     private fun migrateToV7(db: SQLiteDatabase) {
-        db.execSQL("ALTER TABLE heat_points ADD COLUMN mbps INTEGER")
+        // Quien viene de una base anterior a la 5 ya tiene la columna (la migración 5 crea la
+        // tabla con ella): agregarla otra vez cerraba la app con "columna duplicada"
+        val exists = db.rawQuery("PRAGMA table_info(heat_points)", null).use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            generateSequence { if (c.moveToNext()) c.getString(nameIdx) else null }.any { it == "mbps" }
+        }
+        if (!exists) db.execSQL("ALTER TABLE heat_points ADD COLUMN mbps INTEGER")
     }
 
     /** Versión 8: qué equipos estaban conectados en cada escaneo (historial). */
@@ -899,8 +905,10 @@ class DeviceRepository(context: Context) {
                         put("open_ports", h.openPorts.sorted().joinToString(","))
                         put("auto_type", classify(h, merged, h.mdnsServices, h.openPorts).name)
                         put("first_seen", now)
-                        // Tu teléfono y, en el primer escaneo, todo lo encontrado se consideran "conocidos"
-                        put("trusted", if (h.isSelf || firstScan) 1 else 0)
+                        // Solo tu teléfono y el router quedan como conocidos. En el primer escaneo los
+                        // demás quedan "sin revisar" (sin eventos ni avisos de "nuevo"): así un intruso
+                        // que ya estaba conectado ese día no pasa como conocido sin que nadie lo decida.
+                        put("trusted", if (h.isSelf || h.isGateway) 1 else 0)
                     }
                     val id = database.insert("devices", null, values)
                     matched += id

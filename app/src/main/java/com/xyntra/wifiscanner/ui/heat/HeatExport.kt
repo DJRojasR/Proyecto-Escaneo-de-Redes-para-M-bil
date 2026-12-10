@@ -14,6 +14,15 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.ui.graphics.toArgb
 import com.xyntra.wifiscanner.data.HeatPoint
+import com.xyntra.wifiscanner.data.PlanItem
+import android.content.Context
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import com.xyntra.wifiscanner.i18n.tr
 import com.xyntra.wifiscanner.ui.screens.signalColor
 import java.text.DateFormat
@@ -37,6 +46,9 @@ object HeatExport {
         routerY: Float?,
         summary: String,
         verdict: String,
+        /** Paredes, puertas, ventanas y ambientes del "Plano de tu casa", para que salgan juntos. */
+        planItems: List<PlanItem> = emptyList(),
+        context: Context? = null,
     ): Bitmap {
         val white = paint(0xFFFFFFFF.toInt())
         val muted = paint(0xFFB8BBC4.toInt())
@@ -65,7 +77,9 @@ object HeatExport {
         val cells = HeatGeometry.cells(meters)
         val hM = HeatGeometry.heightOf(widthM)
         val routerM = if (routerX != null && routerY != null) routerX * widthM to routerY * hM else null
-        val bounds = HeatGeometry.bounds(widthM, cells, listOfNotNull(routerM))
+        // El plano también debe entrar completo en la imagen
+        val planExtra = planItems.flatMap { listOf(it.x1 * widthM to it.y1 * hM, it.x2 * widthM to it.y2 * hM) }
+        val bounds = HeatGeometry.bounds(widthM, cells, listOfNotNull(routerM) + planExtra)
         val inset = 30f
         val view = HeatGeometry.View(bounds, area.width() - inset * 2, area.height() - inset * 2)
         c.save()
@@ -97,6 +111,25 @@ object HeatExport {
             view.sx(0f), view.sy(0f), view.sx(widthM), view.sy(hM),
             paint(0x55FFFFFF).apply { style = Paint.Style.STROKE; strokeWidth = 3f; pathEffect = DashPathEffect(floatArrayOf(18f, 12f), 0f) },
         )
+
+        // Plano de la casa encima de los colores (igual que en la pantalla), en colores claros
+        if (planItems.isNotEmpty() && context != null) {
+            val density = Density(2.75f)
+            val measurer = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr)
+            val planColors = PlanDrawing.Colors(
+                wall = ComposeColor(0xFFECEDF1),
+                door = ComposeColor(0xFFE0A040),
+                window = ComposeColor(0xFF5BB5F0),
+                background = ComposeColor(0xFF2A2C33),
+                label = ComposeColor.White,
+            )
+            CanvasDrawScope().draw(
+                density, LayoutDirection.Ltr, androidx.compose.ui.graphics.Canvas(c),
+                Size(area.width() - inset * 2, area.height() - inset * 2),
+            ) {
+                with(PlanDrawing) { drawPlan(planItems, view, widthM, hM, planColors, measurer, wallAlpha = 0.9f) }
+            }
+        }
 
         // Mejor y peor lugar
         if (meters.size >= 5) {

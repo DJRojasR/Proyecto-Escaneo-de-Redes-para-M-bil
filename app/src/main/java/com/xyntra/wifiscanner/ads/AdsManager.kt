@@ -41,13 +41,13 @@ object AdPolicy {
     const val GRACE_SCANS = 10
 
     /** Después, como máximo un anuncio de pantalla completa cada tantos escaneos. */
-    const val SCANS_PER_AD = 5
+    const val SCANS_PER_AD = 10
 
     /** Pausa mínima entre dos anuncios de pantalla completa. */
-    const val MIN_INTERVAL_MS = 15 * 60 * 1000L
+    const val MIN_INTERVAL_MS = 60 * 60 * 1000L
 
     /** Tope de anuncios de pantalla completa por persona y por día. */
-    const val MAX_INTERSTITIALS_PER_DAY = 3
+    const val MAX_INTERSTITIALS_PER_DAY = 2
 
     /** Cada cuántos anuncios cerrados se sugiere (con un aviso discreto) quitar los anuncios: rara vez. */
     const val PREMIUM_HINT_EVERY = 6

@@ -115,6 +115,24 @@ fun MonitorScreen(onBack: () -> Unit, onOpenInfra: () -> Unit = {}) {
 
             BatteryWarningCard()
 
+            // Otra red guardada tiene el mismo rango y router: sin el nombre del WiFi la vigilancia
+            // no pudo saber si estabas en casa, así que esa vez no guardó nada
+            val ambiguousAt = remember { app.settings.ambiguousNetworkAt }
+            if (ambiguousAt > 0L && System.currentTimeMillis() - ambiguousAt < 3 * 24 * 3_600_000L) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(tr("La vigilancia no supo en qué red estabas"), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            tr("Tienes otra red guardada con el mismo rango y el mismo router (por ejemplo, casa y oficina). En segundo plano Android no siempre da el nombre del WiFi, así que esa vez no guardamos nada para no mezclar los equipos. Cuando estés en tu red, la vigilancia la reconoce por tus equipos. Si pasa seguido, borra en \"Mis redes\" la red que ya no uses."),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
             // ---------- Red vigilada
             Card(
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp),

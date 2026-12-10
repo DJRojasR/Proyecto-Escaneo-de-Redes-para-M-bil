@@ -35,6 +35,11 @@ data class LocalNetwork(
     val bssid: String? = null,
     /** Clave ya comparada con las redes guardadas (ver [NetworkKeyResolver]); null = sin resolver. */
     val resolvedKey: String? = null,
+    /**
+     * Sin nombre del WiFi, todas las redes guardadas que coinciden en rango y router. Si hay más
+     * de una (p. ej. casa y oficina con 192.168.1.x), no sabemos en cuál estás sin mirar los equipos.
+     */
+    val keyCandidates: List<String> = emptyList(),
 ) {
     /** Identifica la red para guardar sus dispositivos por separado (casa, oficina…). */
     /**
@@ -105,7 +110,10 @@ object NetworkInfoProvider {
             ssid = if (isWifi) readSsid(context, network, caps) else null,
             bssid = if (isWifi) readBssid(context, network, caps) else null,
         )
-        return local.copy(resolvedKey = NetworkKeyResolver.resolve(context, local))
+        return local.copy(
+            resolvedKey = NetworkKeyResolver.resolve(context, local),
+            keyCandidates = NetworkKeyResolver.candidates(context, local),
+        )
     }
 
     /**
@@ -262,6 +270,20 @@ object NetworkInfoProvider {
  *    corre en segundo plano y nunca recibe el nombre, sigue reconociendo tu casa.
  */
 object NetworkKeyResolver {
+    /** Redes guardadas con el mismo rango y router cuando Android no da el nombre del WiFi. */
+    fun candidates(context: Context, net: LocalNetwork): List<String> {
+        if (net.ssid != null) return emptyList()
+        return try {
+            val app = context.applicationContext as? com.xyntra.wifiscanner.XyntraApp ?: return emptyList()
+            app.repository.networks().filter {
+                it.key == net.fallbackKey ||
+                    (it.key.startsWith("wifi:") && it.subnet == net.scanSubnet.cidr && it.gateway == net.gateway)
+            }.map { it.key }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     fun resolve(context: Context, net: LocalNetwork): String {
         val raw = net.rawKey
         return try {
@@ -279,9 +301,15 @@ object NetworkKeyResolver {
                 raw
             } else {
                 if (saved.any { it.key == net.fallbackKey }) return net.fallbackKey
-                saved.firstOrNull {
+                val matches = saved.filter {
                     it.key.startsWith("wifi:") && it.subnet == net.scanSubnet.cidr && it.gateway == net.gateway
-                }?.key ?: net.fallbackKey
+                }
+                // Con varias redes iguales, preferimos la vigilada: la Vigilancia luego comprueba
+                // con los equipos encontrados que de verdad sea esa (ver BackgroundScanWorker)
+                val monitored = app.settings.monitor.value.networkKey
+                matches.firstOrNull { it.key == monitored }?.key
+                    ?: matches.firstOrNull()?.key
+                    ?: net.fallbackKey
             }
         } catch (_: Exception) {
             raw

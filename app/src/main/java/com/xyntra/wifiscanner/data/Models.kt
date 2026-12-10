@@ -109,7 +109,8 @@ data class NetworkProfile(
     val deviceCount: Int,
     val lastFound: Int?,
 ) {
-    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: tr("Red %1\$s", subnet)
+    val displayName: String
+        get() = name?.takeIf { it.isNotBlank() } ?: tr("Red %1\$s", subnet)
 }
 
 data class ScanSummary(

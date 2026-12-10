@@ -275,13 +275,14 @@ class PlanViewModel(application: Application) : AndroidViewModel(application) {
         val router = _state.value.devices.firstOrNull { it.isGateway }
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                val needed = maxOf(t.widthM + 2f, (t.heightM + 2f) * PLAN_ASPECT)
+                // Misma proporción que usan el plano y el mapa de calor al dibujar
+                val needed = maxOf(t.widthM + 2f, (t.heightM + 2f) * com.xyntra.wifiscanner.ui.heat.HeatGeometry.PLAN_ASPECT)
                 var w = _state.value.floor?.widthM ?: com.xyntra.wifiscanner.data.DEFAULT_FLOOR_WIDTH_M
                 if (w < needed) {
                     w = kotlin.math.ceil(needed.toDouble()).toFloat()
                     repo.setHeatFloorWidth(floor, w)
                 }
-                val h = w / PLAN_ASPECT
+                val h = com.xyntra.wifiscanner.ui.heat.HeatGeometry.heightOf(w)
                 val ox = (w - t.widthM) / 2f
                 val oy = (h - t.heightM) / 2f
                 fun fx(m: Float) = (m + ox) / w
@@ -1634,21 +1635,17 @@ private fun PlanCanvas(
                 }
                 }
             }
+            // Pantalla completa, justo debajo del botón de borrar
+            PlanBarButton(
+                if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+                if (fullscreen) tr("Salir de pantalla completa") else tr("Pantalla completa"),
+                onClick = onToggleFullscreen,
+            )
         }
 
-        // Abajo: deshacer a la izquierda; pantalla completa, acercar y alejar al medio.
-        // Todos del mismo tamaño y a la misma altura para que se vean parejos.
+        // Abajo a la izquierda: deshacer (se acerca con dos dedos)
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp)) {
             PlanBarButton(Icons.AutoMirrored.Outlined.Undo, tr("Deshacer"), enabled = canUndo, modifier = Modifier.align(Alignment.CenterStart), onClick = onUndo)
-            Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PlanBarButton(
-                    if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                    if (fullscreen) tr("Salir de pantalla completa") else tr("Pantalla completa"),
-                    onClick = onToggleFullscreen,
-                )
-                PlanBarButton(Icons.Outlined.Add, tr("Acercar")) { zoom = (zoom * 1.4f).coerceAtMost(MAX_ZOOM) }
-                PlanBarButton(Icons.Outlined.Remove, tr("Alejar")) { zoom = (zoom / 1.4f).coerceAtLeast(MIN_ZOOM) }
-            }
         }
     }
 }

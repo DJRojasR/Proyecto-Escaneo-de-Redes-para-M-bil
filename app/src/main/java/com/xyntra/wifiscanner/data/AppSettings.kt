@@ -128,6 +128,11 @@ class AppSettings(context: Context) {
         get() = prefs.getLong("last_auto_run", 0L)
         set(v) = prefs.edit().putLong("last_auto_run", v).apply()
 
+    /** Última vez que la vigilancia no supo si estabas en la red vigilada (otra red igual); 0 = no. */
+    var ambiguousNetworkAt: Long
+        get() = prefs.getLong("ambiguous_network_at", 0L)
+        set(v) = prefs.edit().putLong("ambiguous_network_at", v).apply()
+
     private fun readAppearance() = Appearance(
         color = prefs.getString("theme_color", null)
             ?.let { n -> ThemeColor.entries.firstOrNull { it.name == n } } ?: ThemeColor.BRAND,

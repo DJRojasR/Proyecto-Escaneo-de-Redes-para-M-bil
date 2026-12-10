@@ -332,8 +332,11 @@ fun XyntraRoot(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
             }
             composable("herramientas") {
                 LaunchedEffect(adsReady) { if (adsReady) app.ads.preloadForTools() }
+                val home by mainVm.home.collectAsStateWithLifecycle()
                 ToolsScreen(
-                    ToolsActions(
+                    network = home.network,
+                    networkChecked = home.networkChecked,
+                    a = ToolsActions(
                         onManual = { nav.navigate("manual?ip=") },
                         onWifiSecurity = { nav.navigate("seguridad_wifi") },
                         onWifiQr = { nav.navigate("wifi_qr") },

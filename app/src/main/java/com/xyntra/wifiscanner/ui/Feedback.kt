@@ -60,7 +60,18 @@ object Feedback {
             putExtra(Intent.EXTRA_TEXT, body)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        runCatching { context.startActivity(intent) }
+        runCatching { context.startActivity(intent) }.onFailure {
+            // Sin app de correo: copiamos la dirección para que la pegue donde quiera
+            runCatching {
+                val cb = context.getSystemService(android.content.ClipboardManager::class.java)
+                cb?.setPrimaryClip(android.content.ClipData.newPlainText("email", SUPPORT_EMAIL))
+            }
+            android.widget.Toast.makeText(
+                context,
+                tr("No encontramos una app de correo. Copiamos nuestra dirección: %1\$s", SUPPORT_EMAIL),
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        }
     }
 
     private tailrec fun Context.findActivity(): Activity? = when (this) {

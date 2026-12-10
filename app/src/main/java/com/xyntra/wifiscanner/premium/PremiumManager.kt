@@ -50,8 +50,6 @@ data class PremiumState(
     val message: String? = null,
     /** Hasta cuándo dura el acceso de revisión (0 si no hay). */
     val reviewUntil: Long = 0L,
-    /** Tiene Premium pero eligió ver la app como un usuario gratis (con anuncios y candados). */
-    val simulatingFree: Boolean = false,
 )
 
 /**
@@ -101,14 +99,6 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
     }
 
     val isPremium: Boolean get() = _state.value.isPremium
-
-    /** "Ver la app sin Premium": no quita la compra, solo muestra la versión gratis. */
-    private val simulatingFree: Boolean get() = prefs.getBoolean(KEY_SIMULATE_FREE, false)
-
-    fun setSimulateFree(on: Boolean) {
-        prefs.edit().putBoolean(KEY_SIMULATE_FREE, on).apply()
-        _state.update { it.copy(isPremium = it.source != null && !on, simulatingFree = on) }
-    }
 
     /** La suscripción Premium, con sus dos planes base (mensual y anual). */
     private var subDetails: ProductDetails? = null
@@ -313,8 +303,7 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
         val effective = source ?: reviewSource()
         _state.update {
             it.copy(
-                isPremium = effective != null && !simulatingFree,
-                simulatingFree = simulatingFree && effective != null,
+                isPremium = effective != null,
                 source = effective,
                 reviewUntil = reviewUntil(),
                 pendingPayment = pending,
@@ -348,9 +337,10 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
         val bought = savedSource() ?: reviewSource()
         // Limpia el antiguo interruptor de "Premium de prueba" si quedó guardado
         if (prefs.contains(KEY_OLD_TEST)) prefs.edit().remove(KEY_OLD_TEST).apply()
+        // y el de "Ver la app sin Premium" (ya no existe)
+        if (prefs.contains(KEY_SIMULATE_FREE)) prefs.edit().remove(KEY_SIMULATE_FREE).apply()
         return PremiumState(
-            isPremium = bought != null && !simulatingFree,
-            simulatingFree = simulatingFree && bought != null,
+            isPremium = bought != null,
             source = bought,
             reviewUntil = reviewUntil(),
         )
@@ -412,7 +402,7 @@ class PremiumManager(context: Context) : PurchasesUpdatedListener {
             .apply()
         _state.update {
             it.copy(
-                isPremium = !simulatingFree,
+                isPremium = true,
                 source = it.source?.takeIf { s -> s != PremiumSource.REVIEW } ?: PremiumSource.REVIEW,
                 reviewUntil = until,
                 message = tr("Código aceptado: tienes todas las funciones Premium durante %1\$s días.", REVIEW_DAYS),

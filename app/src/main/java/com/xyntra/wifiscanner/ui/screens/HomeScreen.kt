@@ -152,6 +152,12 @@ fun HomeScreen(
     }
     val monitor by monitorApp.settings.monitor.collectAsStateWithLifecycle()
     val monitorOn = monitor.autoEnabled || monitor.dailyEnabled
+    // Batería: ya no es una tarjeta en Inicio; si hace falta, llega como notificación (con "Ignorar")
+    LaunchedEffect(monitor) {
+        com.xyntra.wifiscanner.monitor.BatteryGuard.maybeNotify(
+            monitorApp, monitor, maxOf(monitorApp.settings.lastAutoRunAt, monitorApp.settings.lastAutoScanAt),
+        )
+    }
     // Avisos breves abajo (cambio de red, escaneo terminado), sin tarjetas grandes
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(s.networkChanged) {
@@ -358,16 +364,20 @@ fun HomeScreen(
                     StatusBanner(
                         kind = BannerKind.WARNING,
                         icon = Icons.Outlined.GppMaybe,
-                        title = tr("Hay %1\$s dispositivo(s) sin revisar en línea. Ábrelos para marcarlos como conocidos.", s.untrustedOnline),
+                        title = tr("Revisa tu lista: hay %1\$s equipo(s) sin revisar en línea", s.untrustedOnline),
+                        text = tr("Marca como conocido lo que es tuyo. Lo que no reconozcas, revísalo con calma."),
                         onClick = onOpenDevices,
+                        actions = {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = onOpenDevices) { Text(tr("Revisar")) }
+                                OutlinedButton(onClick = vm::trustAll) { Text(tr("Todos son míos")) }
+                            }
+                        },
                     )
                 }
             }
             if (!s.scanning && s.wifiSecurity.isNotEmpty()) {
                 item(key = "wifisec") { WifiSecurityCard(s.wifiSecurity, onClick = onWifiSecurity) }
-            }
-            if (!s.scanning) {
-                item(key = "battery") { BatteryWarningCard() }
             }
             // Vigilancia apagada: es lo que hace que la app te avise sola, así que la proponemos aquí
             if (!s.scanning && !monitor.autoEnabled && s.network != null) {
@@ -610,7 +620,8 @@ private fun ScanProgressPanel(s: HomeState, onCancel: () -> Unit) {
             RadarSpinner(size = 52.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                AnimatedContent(targetState = s.phase.label, label = "phase", transitionSpec = { fadeIn() togetherWith fadeOut() }) { label ->
+                val phaseText = if (s.waitingAutoScan) tr("Terminando una revisión automática…") else s.phase.label
+                AnimatedContent(targetState = phaseText, label = "phase", transitionSpec = { fadeIn() togetherWith fadeOut() }) { label ->
                     Text(label, style = MaterialTheme.typography.titleSmall, maxLines = 2)
                 }
                 Text(
@@ -954,7 +965,8 @@ internal fun BatteryWarningCard() {
     }
 
     val status = remember(monitor, refresh) {
-        com.xyntra.wifiscanner.monitor.BatteryGuard.check(context, monitor, maxOf(app.settings.lastAutoRunAt, app.settings.lastAutoScanAt))
+        if (com.xyntra.wifiscanner.monitor.BatteryGuard.isIgnored(context)) null
+        else com.xyntra.wifiscanner.monitor.BatteryGuard.check(context, monitor, maxOf(app.settings.lastAutoRunAt, app.settings.lastAutoScanAt))
     } ?: return
 
     var showHow by remember { mutableStateOf(false) }
@@ -966,6 +978,10 @@ internal fun BatteryWarningCard() {
         else tr("Hace varias horas que tu teléfono no deja correr la revisión automática para ahorrar batería. Por eso quizá no te avisemos cuando se conecte un equipo nuevo.")) +
             if (showHow) "\n\n" + com.xyntra.wifiscanner.monitor.BatteryGuard.brandSteps() else "",
         actions = {
+            TextButton(onClick = {
+                com.xyntra.wifiscanner.monitor.BatteryGuard.setIgnored(context, true)
+                refresh++
+            }) { Text(tr("Ignorar")) }
             TextButton(onClick = { showHow = !showHow }) {
                 Text(if (showHow) tr("Ocultar pasos") else tr("¿Cómo?"))
             }

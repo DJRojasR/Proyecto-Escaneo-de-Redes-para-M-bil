@@ -26,7 +26,10 @@ object Notifier {
     const val CHANNEL_INTERNET = "internet_caido"
     const val CHANNEL_INFRA = "equipos_red"
     const val CHANNEL_WEEKLY = "resumen_semanal"
-    private const val ID_WEEKLY = 2900
+    const val CHANNEL_BATTERY = "estado_vigilancia"
+    // Fuera del rango de las alertas por equipo (2000-2999), para que no se pisen
+    const val ID_BATTERY = 1007
+    private const val ID_WEEKLY = 1006
     private const val ID_INFRA_BASE = 3000
     private const val ID_INTRUDERS = 1001
     private const val ID_SUMMARY = 1002
@@ -34,6 +37,7 @@ object Notifier {
     private const val ID_TEST = 1004
     private const val ID_UNKNOWN_BACK = 1005
     private const val ID_DEVICE_ALERT_BASE = 2000
+    private const val DEVICE_ALERT_REQUEST_BASE = 10_000
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -56,6 +60,11 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_SUMMARY, tr("Resumen de cada revisión"), NotificationManager.IMPORTANCE_LOW).apply {
                 description = tr("Un aviso silencioso cada vez que la vigilancia revisa tu red.")
+            },
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_BATTERY, tr("Estado de la vigilancia"), NotificationManager.IMPORTANCE_LOW).apply {
+                description = tr("Te avisa si el ahorro de batería del teléfono no deja trabajar a la vigilancia.")
             },
         )
         nm.createNotificationChannel(
@@ -175,6 +184,35 @@ object Notifier {
         post(context, ID_INFRA_BASE + (deviceId % 1000).toInt(), n)
     }
 
+    /** El ahorro de batería frena la vigilancia: aviso silencioso con "Arreglarlo" e "Ignorar". */
+    fun notifyBatteryBlocking(context: Context, restricted: Boolean) {
+        if (!canNotify(context)) return
+        val text = if (restricted) tr("Tu teléfono no deja que XYNTRA trabaje en segundo plano. Por eso no podemos avisarte cuando se conecte un equipo nuevo.")
+        else tr("Hace varias horas que tu teléfono no deja correr la revisión automática para ahorrar batería. Por eso quizá no te avisemos cuando se conecte un equipo nuevo.")
+        val fix = PendingIntent.getActivity(
+            context, 10,
+            BatteryGuard.batterySettingsIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val ignore = PendingIntent.getBroadcast(
+            context, 11,
+            Intent(context, BatteryIgnoreReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = NotificationCompat.Builder(context, CHANNEL_BATTERY)
+            .setSmallIcon(R.drawable.ic_stat_xyntra)
+            .setContentTitle(tr("La batería está frenando la vigilancia"))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(fix)
+            .addAction(0, tr("Arreglarlo"), fix)
+            .addAction(0, tr("Ignorar"), ignore)
+            .setAutoCancel(true)
+            .build()
+        post(context, ID_BATTERY, n)
+    }
+
     /** Resumen semanal de la red: aviso silencioso, sin sonido. */
     fun notifyWeeklySummary(context: Context, text: String) {
         if (!canNotify(context)) return
@@ -253,7 +291,9 @@ object Notifier {
             putExtra(MainActivity.EXTRA_ROUTE, "dispositivo/$deviceId")
         }
         val pi = PendingIntent.getActivity(
-            context, deviceId.toInt(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            // Código propio (10.000 + equipo): los equipos 1 a 9 chocaban con otras notificaciones
+            context, DEVICE_ALERT_REQUEST_BASE + (deviceId % 1_000_000).toInt(), open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val n = NotificationCompat.Builder(context, CHANNEL_DEVICE_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_xyntra)

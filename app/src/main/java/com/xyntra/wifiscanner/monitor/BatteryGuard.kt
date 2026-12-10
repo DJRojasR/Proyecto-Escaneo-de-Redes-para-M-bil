@@ -59,6 +59,43 @@ object BatteryGuard {
         return status.takeIf { it.isBlocking }
     }
 
+    // ------------------------------------------------------------ "Ignorar" y aviso por notificación
+
+    private const val PREFS = "battery_guard"
+    private const val KEY_IGNORED = "ignored"
+    private const val KEY_LAST_NOTICE = "last_notice"
+    /** Como mucho un aviso cada 3 días, para no insistir. */
+    private const val NOTICE_EVERY_MS = 3L * 24 * 60 * 60 * 1000
+
+    private fun prefs(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** El usuario eligió "Ignorar": ya no le avisamos de la batería. */
+    fun isIgnored(c: Context): Boolean = prefs(c).getBoolean(KEY_IGNORED, false)
+
+    fun setIgnored(c: Context, on: Boolean) {
+        prefs(c).edit().putBoolean(KEY_IGNORED, on).apply()
+    }
+
+    /**
+     * Si la batería frena la vigilancia, avisa con una notificación (no en la pantalla de
+     * Inicio). Nunca si el usuario eligió ignorarlo, y como mucho una vez cada 3 días.
+     */
+    fun maybeNotify(c: Context, monitor: MonitorSettings, lastAutoRunAt: Long) {
+        if (isIgnored(c)) return
+        val status = check(c, monitor, lastAutoRunAt) ?: return
+        val now = System.currentTimeMillis()
+        if (now - prefs(c).getLong(KEY_LAST_NOTICE, 0L) < NOTICE_EVERY_MS) return
+        prefs(c).edit().putLong(KEY_LAST_NOTICE, now).apply()
+        Notifier.notifyBatteryBlocking(c, status.backgroundRestricted)
+    }
+
+    /** El intent para abrir los ajustes de batería (también lo usa la notificación). */
+    fun batterySettingsIntent(c: Context): Intent {
+        val first = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        return if (first.resolveActivity(c.packageManager) != null) first
+        else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", c.packageName, null))
+    }
+
     /** Abre la mejor pantalla de ajustes para quitarle a la app la restricción de batería. */
     fun openBatterySettings(context: Context) {
         val intents = listOf(

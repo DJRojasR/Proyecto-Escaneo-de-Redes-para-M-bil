@@ -74,6 +74,9 @@ import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.outlined.Palette
@@ -111,6 +114,10 @@ fun HistoryScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit) {
     val h by vm.history.collectAsStateWithLifecycle()
     val isPremium = rememberIsPremium()
     LaunchedEffect(home.network?.key, home.lastScan?.id, isPremium) { vm.loadHistory() }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    // Días abiertos/cerrados (clave: inicio del día; negativo para la pestaña de escaneos)
+    val openDays = remember { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
+    val showAll = remember { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
 
     ScreenScaffold(title = tr("Historial")) { padding ->
         if (h.events.isEmpty() && h.scans.isEmpty()) {
@@ -135,56 +142,84 @@ fun HistoryScreen(vm: MainViewModel, onOpenDevice: (Long) -> Unit) {
                     )
                 }
             }
-            if (h.events.isNotEmpty()) {
-                item { SectionTitle(tr("Cambios en tu red")) }
-                items(h.events, key = { "e" + it.first.id }) { (e, name) ->
-                    val color = when (e.type) {
-                        EventType.NEW -> StatusColors.warn
-                        EventType.BACK -> StatusColors.good
-                        EventType.LEFT -> StatusColors.idle
-                        EventType.IP_CHANGED -> MaterialTheme.colorScheme.tertiary
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().clickable { onOpenDevice(e.deviceId) }.padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(e.type.icon(), contentDescription = null, tint = color)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(name, style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                e.type.label + " · " + (if (e.detail != null) "${e.detail} → ${e.ip}" else e.ip),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Text(relativeTime(e.at), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            } else {
-                item {
-                    Text(
-                        tr("Aún no hay cambios. Después del primer escaneo, aquí verás cuándo un equipo aparece, se va o cambia de IP."),
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(vertical = 12.dp),
+            // ---------- Dos pestañas para que no sea una sola lista larga
+            item(key = "tabs") {
+                Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        label = { Text(tr("Cambios · %1\$s", h.events.size)) },
+                    )
+                    FilterChip(
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        label = { Text(tr("Escaneos · %1\$s", h.scans.size)) },
                     )
                 }
             }
-            if (h.scans.isNotEmpty()) {
-                item { SectionTitle(tr("Escaneos")) }
-                items(h.scans, key = { "s" + it.id }) { sc ->
-                    ListItem(
-                        modifier = Modifier.clickable { vm.openScan(sc.id, sc.found, sc.startedAt) },
-                        headlineContent = { Text(tr("%1\$s dispositivos", sc.found) + if (sc.newCount > 0) tr(" · %1\$s nuevos", sc.newCount) else "") },
-                        supportingContent = {
-                            Text(
-                                tr("%1\$s · %2\$s s · %3\$s", dateTime(sc.startedAt), (sc.durationMs + 500) / 1000, sc.subnet) +
-                                    if (sc.source != ScanSource.MANUAL) " · ${sc.source.label}" else "",
+
+            if (tab == 0) {
+                if (h.events.isEmpty()) {
+                    item {
+                        Text(
+                            tr("Aún no hay cambios. Después del primer escaneo, aquí verás cuándo un equipo aparece, se va o cambia de IP."),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    }
+                }
+                // Agrupados por día; solo el día más reciente viene abierto
+                val days = h.events.groupBy { dayStart(it.first.at) }.toList()
+                days.forEachIndexed { index, (day, list) ->
+                    val open = openDays[day] ?: (index == 0)
+                    item(key = "eh$day") {
+                        DayHeader(dayLabel(day), tr("%1\$s cambios", list.size), open) { openDays[day] = !open }
+                    }
+                    if (open) {
+                        val all = showAll[day] == true
+                        val shown = if (all) list else list.take(DAY_PREVIEW)
+                        items(shown, key = { "e" + it.first.id }) { (e, name) -> EventRow(e, name, onOpenDevice) }
+                        if (!all && list.size > DAY_PREVIEW) {
+                            item(key = "em$day") {
+                                TextButton(onClick = { showAll[day] = true }) {
+                                    Text(tr("Ver %1\$s más", list.size - DAY_PREVIEW))
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                val days = h.scans.groupBy { dayStart(it.startedAt) }.toList()
+                days.forEachIndexed { index, (day, list) ->
+                    val open = openDays[-day] ?: (index == 0)
+                    item(key = "sh$day") {
+                        DayHeader(dayLabel(day), tr("%1\$s escaneos", list.size), open) { openDays[-day] = !open }
+                    }
+                    if (open) {
+                        val all = showAll[-day] == true
+                        val shown = if (all) list else list.take(DAY_PREVIEW)
+                        items(shown, key = { "s" + it.id }) { sc ->
+                            ListItem(
+                                modifier = Modifier.clickable { vm.openScan(sc.id, sc.found, sc.startedAt) },
+                                headlineContent = { Text(tr("%1\$s dispositivos", sc.found) + if (sc.newCount > 0) tr(" · %1\$s nuevos", sc.newCount) else "") },
+                                supportingContent = {
+                                    Text(
+                                        tr("%1\$s · %2\$s s · %3\$s", dateTime(sc.startedAt), (sc.durationMs + 500) / 1000, sc.subnet) +
+                                            if (sc.source != ScanSource.MANUAL) " · ${sc.source.label}" else "",
+                                    )
+                                },
+                                trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
                             )
-                        },
-                        trailingContent = { Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                        }
+                        if (!all && list.size > DAY_PREVIEW) {
+                            item(key = "sm$day") {
+                                TextButton(onClick = { showAll[-day] = true }) {
+                                    Text(tr("Ver %1\$s más", list.size - DAY_PREVIEW))
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -283,32 +318,22 @@ fun SettingsScreen(
                 },
                 leadingContent = { Icon(Icons.Outlined.WorkspacePremium, contentDescription = null, tint = PremiumGold) },
             )
-            // Quien tiene Premium puede ver la app como la ve un usuario gratis, y volver
-            if (p.isPremium || p.simulatingFree) {
-                ListItem(
-                    headlineContent = { Text(tr("Ver la app sin Premium")) },
-                    supportingContent = {
-                        Text(
-                            if (p.simulatingFree) tr("Estás viendo la versión gratis, con anuncios y candados. Apágalo para volver a Premium.")
-                            else tr("Mira cómo la ven los usuarios gratis, con anuncios y candados. Tu Premium no se pierde.")
-                        )
-                    },
-                    trailingContent = {
-                        androidx.compose.material3.Switch(
-                            checked = p.simulatingFree,
-                            onCheckedChange = { on ->
-                                premium.setSimulateFree(on)
-                                // Para que los anuncios carguen sin tener que reiniciar la app
-                                if (on) activity?.let { ads.gatherConsent(it) }
-                            },
-                        )
-                    },
-                )
-            }
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
 
             // ---------------------------------------------------------------- General
             SectionTitle(tr("General"), Modifier.padding(horizontal = 16.dp))
+            // Opción escondida: solo aparece si alguna vez tocaste "Ignorar" en el aviso de batería
+            var batteryIgnored by remember { mutableStateOf(com.xyntra.wifiscanner.monitor.BatteryGuard.isIgnored(context)) }
+            if (batteryIgnored) {
+                ListItem(
+                    modifier = Modifier.clickable {
+                        com.xyntra.wifiscanner.monitor.BatteryGuard.setIgnored(context, false)
+                        batteryIgnored = false
+                    },
+                    headlineContent = { Text(tr("Volver a avisarme de la batería")) },
+                    supportingContent = { Text(tr("Ignoraste el aviso de que el ahorro de batería frena la vigilancia. Tócalo para que te vuelva a avisar si pasa.")) },
+                )
+            }
             val languageChoice = remember { I18n.selected(context) }
             ListItem(
                 modifier = Modifier.clickable { choosingLanguage = true },
@@ -514,5 +539,70 @@ private fun LanguageRow(label: String, selected: Boolean, onClick: () -> Unit) {
     ) {
         RadioButton(selected = selected, onClick = onClick)
         Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** En cada día se muestran estos primeros; el resto con "Ver más". */
+private const val DAY_PREVIEW = 8
+
+private fun dayStart(at: Long): Long = java.util.Calendar.getInstance().apply {
+    timeInMillis = at
+    set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+    set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+/** "Hoy", "Ayer" o "lun 07/12". */
+private fun dayLabel(day: Long): String {
+    val today = dayStart(System.currentTimeMillis())
+    return when (day) {
+        today -> tr("Hoy")
+        today - 24L * 60 * 60 * 1000 -> tr("Ayer")
+        else -> java.text.SimpleDateFormat("EEE dd/MM", java.util.Locale.getDefault()).format(java.util.Date(day))
+    }
+}
+
+/** Cabecera de un día: se toca para abrirlo o cerrarlo. */
+@Composable
+private fun DayHeader(label: String, count: String, open: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+        Text(count, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(6.dp))
+        Icon(
+            if (open) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+}
+
+/** Una fila de "Cambios en tu red". */
+@Composable
+private fun EventRow(e: com.xyntra.wifiscanner.data.DeviceEvent, name: String, onOpenDevice: (Long) -> Unit) {
+    val color = when (e.type) {
+        EventType.NEW -> StatusColors.warn
+        EventType.BACK -> StatusColors.good
+        EventType.LEFT -> StatusColors.idle
+        EventType.IP_CHANGED -> MaterialTheme.colorScheme.tertiary
+    }
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpenDevice(e.deviceId) }.padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(e.type.icon(), contentDescription = null, tint = color)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                e.type.label + " · " + (if (e.detail != null) "${e.detail} → ${e.ip}" else e.ip),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(relativeTime(e.at), style = MaterialTheme.typography.labelSmall)
     }
 }

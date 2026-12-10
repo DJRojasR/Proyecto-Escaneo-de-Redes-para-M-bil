@@ -89,6 +89,10 @@
              quedan abiertos a otras apps. Solo sirven para depurar con adb y la app no
              los necesita. (SystemJobService de WorkManager se queda: Android lo usa
              para lanzar los escaneos automáticos y solo el sistema puede llamarlo.) -->
+        <!-- Botón "Ignorar" del aviso de batería (solo lo usa la propia app) -->
+        <receiver
+            android:name=".monitor.BatteryIgnoreReceiver"
+            android:exported="false" />
         <receiver
             android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver"
             tools:node="remove" />

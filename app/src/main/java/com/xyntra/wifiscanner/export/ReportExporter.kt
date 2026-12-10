@@ -51,7 +51,7 @@ object ReportExporter {
         sb.append(0xFEFF.toChar())
         sb.appendLine(row(tr("Red"), tr("Nombre"), "IP", tr("Tipo"), tr("Grupo"), tr("Fabricante"), tr("Modelo"), tr("Estado"), tr("Conocido"),
             tr("Puertos abiertos"), tr("Latencia (ms)"), tr("Visto por primera vez"), tr("Visto por última vez")))
-        for (d in data.devices.sortedWith(compareBy({ !data.isOnline(it) }, { it.ip }))) {
+        for (d in data.devices.sortedWith(compareBy<Device> { !data.isOnline(it) }.thenBy(com.xyntra.wifiscanner.net.Ipv4.comparator) { it.ip })) {
             sb.appendLine(
                 row(
                     data.network.displayName, d.displayName, d.ip, d.type.label, d.groupName.orEmpty(),
@@ -107,7 +107,7 @@ object ReportExporter {
 
         w.heading(tr("Dispositivos"))
         w.tableRow(listOf(tr("Nombre"), "IP", tr("Tipo"), tr("Estado"), tr("Puertos")), listOf(150f, 85f, 95f, 70f, 115f), bold = true)
-        for (d in data.devices.sortedWith(compareBy({ !data.isOnline(it) }, { it.ip }))) {
+        for (d in data.devices.sortedWith(compareBy<Device> { !data.isOnline(it) }.thenBy(com.xyntra.wifiscanner.net.Ipv4.comparator) { it.ip })) {
             w.tableRow(
                 listOf(
                     d.displayName + (d.groupName?.let { " [$it]" } ?: ""),

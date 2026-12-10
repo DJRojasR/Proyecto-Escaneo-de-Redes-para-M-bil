@@ -48,6 +48,8 @@ import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.Description
@@ -100,6 +102,34 @@ import com.xyntra.wifiscanner.ui.theme.StatusColors
 // ============================================================== Herramientas
 
 /** Acciones de la pantalla Herramientas. */
+/** Arriba de Herramientas: un punto verde y el nombre de la red a la que estás conectado. */
+@Composable
+private fun ConnectedTo(network: com.xyntra.wifiscanner.net.LocalNetwork?, checked: Boolean) {
+    if (network == null && !checked) return
+    val (color, text) = when {
+        network == null -> com.xyntra.wifiscanner.ui.theme.StatusColors.bad to tr("Sin conexión a una red")
+        network.isWifi && !network.ssid.isNullOrBlank() ->
+            com.xyntra.wifiscanner.ui.theme.StatusColors.good to tr("Conectado a %1\$s", com.xyntra.wifiscanner.data.friendlyNetworkName(network.ssid))
+        network.isWifi -> com.xyntra.wifiscanner.ui.theme.StatusColors.good to tr("Conectado por WiFi")
+        else -> com.xyntra.wifiscanner.ui.theme.StatusColors.good to tr("Conectado por cable")
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.layout.Box(
+            Modifier
+                .size(10.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(color),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
+    }
+}
+
 class ToolsActions(
     val onManual: () -> Unit,
     val onLearn: () -> Unit,
@@ -121,13 +151,18 @@ class ToolsActions(
 )
 
 @Composable
-fun ToolsScreen(a: ToolsActions) {
+fun ToolsScreen(
+    a: ToolsActions,
+    network: com.xyntra.wifiscanner.net.LocalNetwork? = null,
+    networkChecked: Boolean = false,
+) {
     val isPremium = rememberIsPremium()
     ScreenScaffold(title = tr("Herramientas")) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            ConnectedTo(network, networkChecked)
             if (!isPremium) {
                 Card(
                     modifier = Modifier.fillMaxWidth().clickable(onClick = a.onPremium),

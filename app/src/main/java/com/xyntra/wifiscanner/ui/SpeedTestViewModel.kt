@@ -182,8 +182,9 @@ class SpeedTestViewModel(application: Application) : AndroidViewModel(applicatio
                 current = locItem
                 setCheck(locItem)
                 val server = tester.locate()
-                setCheck(locItem.copy(status = CheckStatus.OK, result = server.place))
-                _state.update { it.copy(server = server.place) }
+                val shownPlace = server.place
+                setCheck(locItem.copy(status = CheckStatus.OK, result = shownPlace))
+                _state.update { it.copy(server = shownPlace) }
 
                 // 2) Bajada
                 val downItem = CheckItem("down", tr("Midiendo la velocidad de bajada (10 s)"), CheckStatus.RUNNING, progress = 0f)

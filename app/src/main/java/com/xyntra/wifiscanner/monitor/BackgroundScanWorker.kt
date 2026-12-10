@@ -48,6 +48,22 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
                 override fun onPhase(phase: ScanPhase, progress: Float) = Unit
                 override fun onHost(host: HostSnapshot) = Unit
             })
+            // Casa y oficina con el mismo rango y router (192.168.1.x): sin el nombre del WiFi
+            // no sabemos en cuál estás. Comparamos lo encontrado con los equipos de cada una; si
+            // no es claramente la vigilada, no guardamos nada (y lo avisamos en Vigilancia).
+            if (net.keyCandidates.size > 1) {
+                val foundIps = hosts.filter { it.alive && !it.isSelf && !it.isGateway }.map { it.ip }.toSet()
+                val score = withContext(Dispatchers.IO) {
+                    net.keyCandidates.associateWith { k -> app.repository.devices(k).count { it.ip in foundIps } }
+                }
+                val best = score.values.maxOrNull() ?: 0
+                val mine = score[net.key] ?: 0
+                if (best == 0 || mine < best || score.values.count { it == best } > 1) {
+                    app.settings.ambiguousNetworkAt = System.currentTimeMillis()
+                    return Result.success()
+                }
+            }
+            app.settings.ambiguousNetworkAt = 0L
             val summary = withContext(Dispatchers.IO) {
                 app.repository.applyScan(
                     networkKey = net.key,
@@ -73,7 +89,13 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
                 if (settings.notifyIntruders && settings.notifyUnknownBack) {
                     val newIds = summary.newDevices.map { it.id }.toSet()
                     val backIds = eventsThisScan.filter { it.type == EventType.BACK }.map { it.deviceId }.toSet()
-                    val back = devices.filter { it.id in backIds && it.id !in newIds && !it.trusted && !it.isSelf && !it.isGateway }
+                    // Los del primer escaneo de la red aún no se revisaron (salen como "sin revisar" en
+                    // Inicio): no avisamos cada vez que vuelven, para no llenar de notificaciones
+                    val netFirstSeen = app.repository.network(net.key)?.firstSeen ?: 0L
+                    val back = devices.filter {
+                        it.id in backIds && it.id !in newIds && !it.trusted && !it.isSelf && !it.isGateway &&
+                            it.firstSeen > netFirstSeen + FIRST_SCAN_WINDOW_MS
+                    }
                     if (back.isNotEmpty()) Notifier.notifyNewDevices(app, back, netName, returning = true)
                 }
                 // Mis equipos de red (Premium): avisar si un AP o repetidor se cayó o volvió
@@ -106,7 +128,7 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
 
     /** Prueba si hay salida a Internet y avisa solo cuando cambia (se cae o vuelve). */
     private suspend fun checkInternet(app: XyntraApp) {
-        val online = withContext(Dispatchers.IO) { hasInternet() }
+        val online = withContext(Dispatchers.IO) { hasInternet(app) }
         val downSince = app.settings.internetDownSince
         val now = System.currentTimeMillis()
         if (!online && downSince == 0L) {
@@ -121,12 +143,30 @@ class BackgroundScanWorker(context: Context, params: WorkerParameters) : Corouti
 
     companion object {
         const val KEY_SOURCE = "source"
+        /** Equipos vistos en los primeros 10 minutos de una red = los de su primer escaneo. */
+        private const val FIRST_SCAN_WINDOW_MS = 10 * 60_000L
 
-        /** true si responde al menos uno de dos servidores públicos (Cloudflare o Google). */
-        fun hasInternet(): Boolean = listOf("1.1.1.1" to 443, "8.8.8.8" to 53).any { (host, port) ->
-            runCatching {
-                java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 3000) }
-                true
+        /**
+         * ¿Hay salida a Internet? Probamos varios servidores públicos de distintos países
+         * (Cloudflare, Google, Quad9, AliDNS de China, OpenDNS). Si ninguno responde, solo damos
+         * el Internet por caído si Android tampoco lo valida: en China o en redes de empresa
+         * esos servidores pueden estar bloqueados aunque el Internet funcione.
+         */
+        fun hasInternet(context: Context): Boolean {
+            val targets = listOf(
+                "1.1.1.1" to 443, "8.8.8.8" to 53, "9.9.9.9" to 53, "223.5.5.5" to 53, "208.67.222.222" to 53,
+            )
+            val reached = targets.any { (host, port) ->
+                runCatching {
+                    java.net.Socket().use { it.connect(java.net.InetSocketAddress(host, port), 3000) }
+                    true
+                }.getOrDefault(false)
+            }
+            if (reached) return true
+            return runCatching {
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
             }.getOrDefault(false)
         }
     }

@@ -28,7 +28,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as XyntraApp
         app.ads.gatherConsent(this)
-        openRoute.value = intent?.getStringExtra(EXTRA_ROUTE)
+        // Solo la primera vez: si Android recrea la pantalla (girar el teléfono, cambiar a
+        // modo oscuro) no volvemos a saltar a la pantalla de la notificación.
+        if (savedInstanceState == null) {
+            openRoute.value = intent?.getStringExtra(EXTRA_ROUTE)
+            intent?.removeExtra(EXTRA_ROUTE)
+        }
         setContent {
             val appearance by app.settings.appearance.collectAsStateWithLifecycle()
             val premium by app.premium.state.collectAsStateWithLifecycle()
@@ -58,6 +63,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_ROUTE)?.let { openRoute.value = it }
+        intent.removeExtra(EXTRA_ROUTE)
+        setIntent(intent)
     }
 
     override fun onResume() {

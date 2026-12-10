@@ -67,6 +67,8 @@ data class HomeState(
     val scanning: Boolean = false,
     val progress: Float = 0f,
     val phase: ScanPhase = ScanPhase.DONE,
+    /** El escaneo manual espera a que termine una revisión automática en segundo plano. */
+    val waitingAutoScan: Boolean = false,
     val devices: List<DeviceItem> = emptyList(),
     /** Equipos que no se ven hace más de 7 días: van aparte para no llenar la lista ni el mapa. */
     val oldDevices: List<DeviceItem> = emptyList(),
@@ -292,8 +294,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val started = System.currentTimeMillis()
             var completed = false
             try {
-                // Si justo corre un escaneo automático en segundo plano, esperamos a que termine.
+                // Si justo corre un escaneo automático en segundo plano, esperamos a que termine
+                // (y lo decimos, para que no parezca que se quedó en 0 %)
+                if (app.scanMutex.isLocked) _home.update { it.copy(waitingAutoScan = true) }
                 val summary = app.scanMutex.withLock {
+                    _home.update { it.copy(waitingAutoScan = false) }
                     val result = app.scanner.scan(net.toScanTarget(), object : ScanListener {
                         override fun onPhase(phase: ScanPhase, progress: Float) {
                             _home.update { s -> s.copy(phase = phase, progress = maxOf(s.progress, progress)) }
@@ -353,7 +358,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 lock?.release()
                 ticker.cancel()
                 live.clear()
-                _home.update { it.copy(scanning = false, progress = 1f, phase = ScanPhase.DONE, lastFoundIp = null) }
+                _home.update { it.copy(scanning = false, waitingAutoScan = false, progress = 1f, phase = ScanPhase.DONE, lastFoundIp = null) }
                 withContext(NonCancellable) { reloadFromDb() }
                 // Se avisa del final del escaneo cuando ya están cargados sus números reales
                 if (completed) _home.update { it.copy(scanFinished = true) }
