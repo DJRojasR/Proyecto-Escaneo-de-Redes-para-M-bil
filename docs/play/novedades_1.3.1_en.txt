@@ -1,9 +1,0 @@
-What's new:
-• Alerts when an AP or repeater in your home goes down (Premium).
-• "I found an unknown device" guide: what to do, step by step.
-• Weekly summary of your network.
-• Test your mobile data speed when your WiFi has no Internet.
-• Ready-made home layouts for the floor plan.
-• History in the latency monitor.
-• Fewer, less intrusive ads.
-• Unnamed devices better explained and a tidier list.

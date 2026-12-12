@@ -65,3 +65,6 @@ hs_err_pid*
 # Documentación local (no se sube)
 README.md
 keystore.properties.example
+
+# Documentación, capturas y textos de la ficha (no se suben)
+docs/
