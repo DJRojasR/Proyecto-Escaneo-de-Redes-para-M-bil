@@ -61,3 +61,7 @@ hs_err_pid*
 # ---------- IMPORTANTE: esto SÍ debe subirse ----------
 # El "wrapper" de Gradle permite compilar el proyecto sin instalar Gradle.
 !gradle/wrapper/gradle-wrapper.jar
+
+# Documentación local (no se sube)
+README.md
+keystore.properties.example
